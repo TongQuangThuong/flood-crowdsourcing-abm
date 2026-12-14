@@ -1,0 +1,45 @@
+# Python virtual environments & bytecode
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# GAMA headless temporary workspaces & Eclipse metadata
+.gama_ws/
+**/.work*
+.metadata/
+temp_headless_*.xml
+
+# Large fine-tuned model weights (kept locally; reproducible via src/train_transformer.py)
+models/xlm_roberta_best/
+models/checkpoints/
+*.pt
+*.pth
+*.bin
+*.safetensors
+
+# Temporary raw downloads / raster caches
+data/raw/*.zip
+data/raw/*.tar.gz
+data/raw/*.tif
+data/raw/*.tiff
+data/raw/*.tmp
+*.cache
+
+# Logs, environment secrets & OS/editor files
+*.log
+.env
+.env.*
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

@@ -1,0 +1,117 @@
+{
+  "seed": 42,
+  "raw_messages_rows": 26248,
+  "raw_categories_rows": 26248,
+  "duplicate_message_ids_dropped": 68,
+  "duplicate_category_ids_dropped": 68,
+  "num_source_category_cols": 36,
+  "merged_unique_id_rows": 26180,
+  "related_eq_2_dropped": 188,
+  "non_binary_cols_clamped": {},
+  "empty_or_symbol_only_dropped": 2,
+  "rows_before_text_dedup": 25990,
+  "duplicate_text_clean_dropped": 99,
+  "clean_dataset_rows": 25891,
+  "deliver_supply_escalated_to_p3": 1504,
+  "splits": {
+    "train_rows": 18123,
+    "val_rows": 3884,
+    "test_rows": 3884
+  },
+  "distributions": {
+    "clean": {
+      "help_shelter": {
+        "count": 3510,
+        "pct": 13.56
+      },
+      "deliver_supply": {
+        "count": 4028,
+        "pct": 15.56
+      },
+      "close_road": {
+        "count": 1570,
+        "pct": 6.06
+      },
+      "inform_alert": {
+        "count": 3411,
+        "pct": 13.17
+      },
+      "irrelevant": {
+        "count": 13372,
+        "pct": 51.65
+      }
+    },
+    "train": {
+      "help_shelter": {
+        "count": 2457,
+        "pct": 13.56
+      },
+      "deliver_supply": {
+        "count": 2819,
+        "pct": 15.55
+      },
+      "close_road": {
+        "count": 1099,
+        "pct": 6.06
+      },
+      "inform_alert": {
+        "count": 2388,
+        "pct": 13.18
+      },
+      "irrelevant": {
+        "count": 9360,
+        "pct": 51.65
+      }
+    },
+    "val": {
+      "help_shelter": {
+        "count": 526,
+        "pct": 13.54
+      },
+      "deliver_supply": {
+        "count": 604,
+        "pct": 15.55
+      },
+      "close_road": {
+        "count": 236,
+        "pct": 6.08
+      },
+      "inform_alert": {
+        "count": 512,
+        "pct": 13.18
+      },
+      "irrelevant": {
+        "count": 2006,
+        "pct": 51.65
+      }
+    },
+    "test": {
+      "help_shelter": {
+        "count": 527,
+        "pct": 13.57
+      },
+      "deliver_supply": {
+        "count": 605,
+        "pct": 15.58
+      },
+      "close_road": {
+        "count": 235,
+        "pct": 6.05
+      },
+      "inform_alert": {
+        "count": 511,
+        "pct": 13.16
+      },
+      "irrelevant": {
+        "count": 2006,
+        "pct": 51.65
+      }
+    }
+  },
+  "priority_distribution_clean": {
+    "0": 13372,
+    "1": 3411,
+    "2": 4094,
+    "3": 5014
+  }
+}
