@@ -17,6 +17,7 @@ build/
 **/.work*
 .metadata/
 temp_headless_*.xml
+.settings/
 
 # Large fine-tuned model weights (kept locally; reproducible via src/train_transformer.py)
 models/xlm_roberta_best/
