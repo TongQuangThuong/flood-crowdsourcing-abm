@@ -1,0 +1,146 @@
+{
+  "generated_at_utc": "2026-12-11T07:42:34.373366+00:00",
+  "study_area": "Phuc Xa - Phuc Tan - Chuong Duong Do (Hong Ha ward, Hanoi, Vietnam)",
+  "crs": "EPSG:32648",
+  "bbox_wgs84": {
+    "lat_min": 21.026,
+    "lat_max": 21.05,
+    "lon_min": 105.843,
+    "lon_max": 105.87
+  },
+  "extent_utm_m": {
+    "xmin": 587600.0,
+    "ymin": 2325275.0,
+    "xmax": 590375.0,
+    "ymax": 2327900.0,
+    "width_m": 2775.0,
+    "height_m": 2625.0
+  },
+  "dyke_source": "osm_right_dyke_arterial",
+  "dem_source": "copernicus_glo30_dyke_burned",
+  "dem": {
+    "dem_source": "copernicus_glo30_dyke_burned",
+    "copernicus_tile_url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N21_00_E105_00_DEM/Copernicus_DSM_COG_10_N21_00_E105_00_DEM.tif",
+    "urban_dsm_calibration_note": "Raw Copernicus GLO-30 DSM (includes building roof height) smoothed with Gaussian(sigma=1.0); outside-dyke floodplain micro-relief linearly calibrated to [7.50, 11.20] m blended with river-to-dyke drainage gradient to match Hanoi hydrological station flood range (10.40-11.30 m); right dyke crown (buffer 30 m, all_touched=True) enforced >= 13.50 m.",
+    "cellsize_m": 25.0,
+    "ncols": 111,
+    "nrows": 105,
+    "nodata": -9999.0,
+    "dyke_buffer_m": 30.0,
+    "dyke_min_elev_enforced_m": 13.5,
+    "stats_final": {
+      "min_m": 4.0,
+      "mean_m": 9.78,
+      "max_m": 15.2,
+      "river_max_m": 5.67,
+      "dyke_min_m": 13.8,
+      "dyke_max_m": 13.8,
+      "outside_land_min_m": 7.5,
+      "outside_land_mean_m": 9.03,
+      "outside_land_max_m": 11.2,
+      "inside_land_min_m": 11.8,
+      "inside_land_mean_m": 13.89,
+      "outside_flooded_at_10_40m_pct": 86.4,
+      "outside_flooded_at_11_30m_pct": 100.0
+    },
+    "stats_raw_satellite": {
+      "raw_min_m": 3.0,
+      "raw_mean_m": 13.09,
+      "raw_max_m": 32.31,
+      "raw_outside_land_median_m": 14.26,
+      "raw_inside_land_median_m": 19.45
+    }
+  },
+  "critical_road_field": "is_crit",
+  "counts": {
+    "river_polygons": 1,
+    "dyke_features": 1,
+    "road_segments_total": 689,
+    "road_segments_outside_dyke": 382,
+    "road_segments_inside_dyke": 307,
+    "road_connected_components": 1,
+    "critical_roads": 3,
+    "buildings_total": 2400,
+    "buildings_outside_dyke": 1600,
+    "buildings_inside_dyke": 800,
+    "rescue_centers": 5
+  },
+  "critical_road_details": [
+    {
+      "road_id": 217,
+      "name": "Phố Phúc Xá",
+      "highway": "residential",
+      "length_m": 193.9
+    },
+    {
+      "road_id": 337,
+      "name": "Phố Chương Dương Độ",
+      "highway": "tertiary",
+      "length_m": 170.4
+    },
+    {
+      "road_id": 368,
+      "name": "Phố Phúc Tân",
+      "highway": "tertiary",
+      "length_m": 65.2
+    }
+  ],
+  "rescue_center_details": [
+    {
+      "rc_id": 1,
+      "name": "Trường Tiểu học Nguyễn Trung Trực",
+      "elev_m": 13.8,
+      "capacity": 250,
+      "src_type": "school"
+    },
+    {
+      "rc_id": 2,
+      "name": "Đảng uỷ - UBND phường Nguyễn Trung Trực",
+      "elev_m": 14.68,
+      "capacity": 250,
+      "src_type": "townhall"
+    },
+    {
+      "rc_id": 3,
+      "name": "Trường Tiểu học Hồng Hà",
+      "elev_m": 14.91,
+      "capacity": 250,
+      "src_type": "school"
+    },
+    {
+      "rc_id": 4,
+      "name": "Không gian Văn hóa Việt",
+      "elev_m": 13.8,
+      "capacity": 250,
+      "src_type": "community_centre"
+    },
+    {
+      "rc_id": 5,
+      "name": "Trường Tiểu học Trưng Vương",
+      "elev_m": 14.13,
+      "capacity": 250,
+      "src_type": "school"
+    }
+  ],
+  "flood_curves": {
+    "moderate": {
+      "rows": 226,
+      "start_m": 7.5,
+      "mid_90m": 8.9345,
+      "peak_m": 10.4,
+      "end_225m": 10.4
+    },
+    "extreme": {
+      "rows": 226,
+      "start_m": 8.2,
+      "mid_90m": 9.7335,
+      "peak_m": 11.3,
+      "end_225m": 11.3
+    }
+  },
+  "preview_image": "results\\figures\\gis_00_study_area_overview.png",
+  "building_exposure": {
+    "outside_flooded_at_10_40m_pct": 39.2,
+    "outside_flooded_at_11_30m_pct": 93.2
+  }
+}

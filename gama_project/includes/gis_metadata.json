@@ -1,146 +1,831 @@
 {
-  "generated_at_utc": "2026-12-11T07:42:34.373366+00:00",
-  "study_area": "Phuc Xa - Phuc Tan - Chuong Duong Do (Hong Ha ward, Hanoi, Vietnam)",
+  "generated_at_utc": "2026-12-16T17:19:19.883031+00:00",
+  "plan_version": "V2.1",
+  "study_area": "Central downstream Perfume River (Dong Ba - Gia Hoi - Con Hen - Dap Da - Phu Hoi - Vy Da - Citadel), Hue City, Vietnam",
   "crs": "EPSG:32648",
   "bbox_wgs84": {
-    "lat_min": 21.026,
-    "lat_max": 21.05,
-    "lon_min": 105.843,
-    "lon_max": 105.87
+    "lat_min": 16.46,
+    "lat_max": 16.49,
+    "lon_min": 107.576,
+    "lon_max": 107.606
+  },
+  "study_geodesic": {
+    "width_km": 3.203,
+    "height_km": 3.32,
+    "area_km2": 10.635
   },
   "extent_utm_m": {
-    "xmin": 587600.0,
-    "ymin": 2325275.0,
-    "xmax": 590375.0,
-    "ymax": 2327900.0,
-    "width_m": 2775.0,
-    "height_m": 2625.0
+    "xmin": 775000.0,
+    "ymin": 1821550.0,
+    "xmax": 778275.0,
+    "ymax": 1824950.0,
+    "width_m": 3275.0,
+    "height_m": 3400.0
   },
-  "dyke_source": "osm_right_dyke_arterial",
-  "dem_source": "copernicus_glo30_dyke_burned",
+  "licenses_and_attribution": {
+    "notices": "licenses/README.md",
+    "cdla_text": "licenses/CDLA-Permissive-2.0.txt",
+    "osm": "© OpenStreetMap contributors, Open Database License (ODbL 1.0)",
+    "microsoft_buildings": "Microsoft Global ML Building Footprints, Community Data License Agreement (CDLA-Permissive-2.0)",
+    "fabdem": "FABDEM V1-2 (Hawker et al., 2022; University of Bristol), CC BY-NC-SA 4.0"
+  },
+  "water_qc": {
+    "total_water_features": 17,
+    "connected_river_sources": 3,
+    "isolated_water_bodies_ge_5000m2": 14,
+    "con_hen_north_lat_deg": 16.4886778,
+    "con_hen_inside_bbox": true,
+    "song_huong_con_hen_overlap_m2": 0.0
+  },
   "dem": {
-    "dem_source": "copernicus_glo30_dyke_burned",
-    "copernicus_tile_url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N21_00_E105_00_DEM/Copernicus_DSM_COG_10_N21_00_E105_00_DEM.tif",
-    "urban_dsm_calibration_note": "Raw Copernicus GLO-30 DSM (includes building roof height) smoothed with Gaussian(sigma=1.0); outside-dyke floodplain micro-relief linearly calibrated to [7.50, 11.20] m blended with river-to-dyke drainage gradient to match Hanoi hydrological station flood range (10.40-11.30 m); right dyke crown (buffer 30 m, all_touched=True) enforced >= 13.50 m.",
+    "source": "FABDEM V1-2 (N16E107_FABDEM_V1-2.tif)",
+    "citation": "Hawker et al. (2022), Environ. Res. Lett. 17 024016, doi:10.1088/1748-9326/ac4d4f",
+    "dataset_doi": "10.5523/bris.s5hqmjcdj8yo2ibzi9b4ew3sn",
+    "license": "CC BY-NC-SA 4.0 (University of Bristol)",
+    "tile_url": "https://huggingface.co/buckets/links-ads/fabdem/resolve/tiles/N10E100-N20E110_FABDEM_V1-2/N16E107_FABDEM_V1-2.tif",
+    "resampling": "bilinear (~30 m WGS84 -> 25 m EPSG:32648)",
     "cellsize_m": 25.0,
-    "ncols": 111,
-    "nrows": 105,
+    "ncols": 131,
+    "nrows": 136,
+    "total_cells": 17816,
     "nodata": -9999.0,
-    "dyke_buffer_m": 30.0,
-    "dyke_min_elev_enforced_m": 13.5,
-    "stats_final": {
-      "min_m": 4.0,
-      "mean_m": 9.78,
-      "max_m": 15.2,
-      "river_max_m": 5.67,
-      "dyke_min_m": 13.8,
-      "dyke_max_m": 13.8,
-      "outside_land_min_m": 7.5,
-      "outside_land_mean_m": 9.03,
-      "outside_land_max_m": 11.2,
-      "inside_land_min_m": 11.8,
-      "inside_land_mean_m": 13.89,
-      "outside_flooded_at_10_40m_pct": 86.4,
-      "outside_flooded_at_11_30m_pct": 100.0
+    "river_carve_max_elev_m": 0.5,
+    "river_carved_cells": 2461,
+    "land_cells_modified": 0,
+    "raw_backup_asc": "data\\processed\\dem_fabdem_raw_25m.asc",
+    "vertical_datum_verification": {
+      "kim_long_station_datum": "Hệ độ cao quốc gia Việt Nam (mốc 0 Hòn Dấu, Hải Phòng); BĐ I = 1,0 m, BĐ II = 2,0 m, BĐ III = 3,5 m.",
+      "fabdem_vertical_datum": "EGM2008 orthometric height (geoid toàn cầu).",
+      "water_surface_assumption": "Kịch bản cơ sở (water_level_offset_m = 0,0 m) dùng trực tiếp mực nước trạm Kim Long làm mặt nước ngang cho vùng hạ lưu trung tâm (~3,2 x 3,3 km) và lan ngập liên thông 8 hướng từ lòng sông.",
+      "uncertainty_and_sensitivity": "Do chưa có lưới quy đổi chính xác Hòn Dấu <-> EGM2008 tại Huế, chưa có đường mặt nước 2D thủy lực dọc sông Hương và cao độ nền/sàn nhà, Pha 4 chạy kiểm tra độ nhạy water_level_offset_m ∈ {-0,30, 0,0, +0,30} m. Chiếu tọa độ ngang EPSG:32648 không giải quyết sai lệch mốc đứng."
     },
-    "stats_raw_satellite": {
-      "raw_min_m": 3.0,
-      "raw_mean_m": 13.09,
-      "raw_max_m": 32.31,
-      "raw_outside_land_median_m": 14.26,
-      "raw_inside_land_median_m": 19.45
+    "stats_raw_25m": {
+      "min_m": 0.5,
+      "p25_m": 2.356,
+      "median_m": 3.364,
+      "mean_m": 3.184,
+      "p75_m": 4.108,
+      "max_m": 7.58
+    },
+    "stats_final_25m": {
+      "min_m": 0.5,
+      "mean_m": 3.152,
+      "max_m": 7.58,
+      "river_cells_max_m": 0.5,
+      "land_min_m": 0.5,
+      "land_median_m": 3.578,
+      "land_max_m": 7.58
+    },
+    "land_flooded_8conn_pct_by_stage": {
+      "2.00m": 2.31,
+      "2.91m": 30.0,
+      "3.50m": 46.64,
+      "3.75m": 55.69,
+      "4.30m": 72.79,
+      "5.05m": 90.02
+    },
+    "checkpoints": {
+      "dap_da": {
+        "label": "Đập Đá",
+        "osm_way_id": 39419049,
+        "centroid_wgs84": [
+          107.595176,
+          16.473329
+        ],
+        "centroid_utm": [
+          777078.94,
+          1823073.83
+        ],
+        "fabdem_30m_n": 8,
+        "fabdem_30m_min_m": 0.5,
+        "fabdem_30m_p25_m": 0.5,
+        "fabdem_30m_median_m": 0.5,
+        "fabdem_30m_max_m": 4.09,
+        "dem_25m_raw_n": 10,
+        "dem_25m_raw_min_m": 0.5,
+        "dem_25m_raw_p25_m": 0.502,
+        "dem_25m_raw_median_m": 0.583,
+        "dem_25m_raw_max_m": 4.245,
+        "dem_25m_final_min_m": 0.5,
+        "dem_25m_final_p25_m": 0.5,
+        "dem_25m_final_median_m": 0.5,
+        "dem_25m_final_max_m": 4.245
+      },
+      "chuong_duong": {
+        "label": "Đường Chương Dương",
+        "osm_way_id": 39419268,
+        "centroid_wgs84": [
+          107.588508,
+          16.471764
+        ],
+        "centroid_utm": [
+          776368.82,
+          1822891.4
+        ],
+        "fabdem_30m_n": 26,
+        "fabdem_30m_min_m": 3.06,
+        "fabdem_30m_p25_m": 3.43,
+        "fabdem_30m_median_m": 3.605,
+        "fabdem_30m_max_m": 5.74,
+        "dem_25m_raw_n": 31,
+        "dem_25m_raw_min_m": 3.224,
+        "dem_25m_raw_p25_m": 3.421,
+        "dem_25m_raw_median_m": 3.527,
+        "dem_25m_raw_max_m": 5.406,
+        "dem_25m_final_min_m": 3.224,
+        "dem_25m_final_p25_m": 3.42,
+        "dem_25m_final_median_m": 3.527,
+        "dem_25m_final_max_m": 5.406,
+        "comparison_oct2025_0830": {
+          "kim_long_pchip_0830_m": 3.8592,
+          "observed_depth_range_m": [
+            0.5,
+            0.7
+          ],
+          "observed_source": "https://huengaynay.vn/chinh-tri-xa-hoi/theo-dong-thoi-su/di-doi-hang-hoa-va-tam-thoi-dong-cua-quay-cac-ho-kinh-doanh-o-duong-chuong-duong-159244.html",
+          "simulated_flooded_cells_pct": 74.2,
+          "simulated_depth_min_m": 0.0,
+          "simulated_depth_median_m": 0.332,
+          "simulated_depth_p75_m": 0.438,
+          "simulated_depth_max_m": 0.636,
+          "discrepancy_note": "Không hạ nền phố để ép khớp. So với mốc 0,5-0,7 m ghi nhận lúc 08h30 ngày 27/10/2025, tính trực tiếp từ FABDEM V1-2 25 m và mực Kim Long 3.86 m cho 74.2% ô tuyến ngập với trung vị 0.33 m, p75 0.44 m và tối đa 0.64 m. Trung vị thấp hơn nhẹ do sai khác mốc đứng Hòn Dấu - EGM2008, độ dốc mặt nước và ô 25 m; được kiểm tra độ nhạy ±0,30 m ở Pha 4."
+        }
+      },
+      "cho_dong_ba": {
+        "label": "Chợ Đông Ba",
+        "osm_way_id": 161714451,
+        "centroid_wgs84": [
+          107.588688,
+          16.47253
+        ],
+        "centroid_utm": [
+          776386.96,
+          1822976.5
+        ],
+        "fabdem_30m_n": 30,
+        "fabdem_30m_min_m": 3.16,
+        "fabdem_30m_p25_m": 3.423,
+        "fabdem_30m_median_m": 3.55,
+        "fabdem_30m_max_m": 4.1,
+        "dem_25m_raw_n": 41,
+        "dem_25m_raw_min_m": 3.256,
+        "dem_25m_raw_p25_m": 3.432,
+        "dem_25m_raw_median_m": 3.564,
+        "dem_25m_raw_max_m": 4.007,
+        "dem_25m_final_min_m": 3.256,
+        "dem_25m_final_p25_m": 3.432,
+        "dem_25m_final_median_m": 3.564,
+        "dem_25m_final_max_m": 4.007
+      },
+      "con_hen": {
+        "label": "Cồn Hến",
+        "osm_way_id": 52656963,
+        "centroid_wgs84": [
+          107.593179,
+          16.481163
+        ],
+        "centroid_utm": [
+          776854.41,
+          1823938.44
+        ],
+        "fabdem_30m_n": 337,
+        "fabdem_30m_min_m": 0.5,
+        "fabdem_30m_p25_m": 2.59,
+        "fabdem_30m_median_m": 3.47,
+        "fabdem_30m_max_m": 4.6,
+        "dem_25m_raw_n": 483,
+        "dem_25m_raw_min_m": 0.5,
+        "dem_25m_raw_p25_m": 2.51,
+        "dem_25m_raw_median_m": 3.304,
+        "dem_25m_raw_max_m": 4.565,
+        "dem_25m_final_min_m": 0.5,
+        "dem_25m_final_p25_m": 2.489,
+        "dem_25m_final_median_m": 3.304,
+        "dem_25m_final_max_m": 4.565
+      },
+      "nguyen_cong_tru": {
+        "label": "Đường Nguyễn Công Trứ",
+        "osm_way_id": 39418911,
+        "centroid_wgs84": [
+          107.597141,
+          16.471346
+        ],
+        "centroid_utm": [
+          777291.68,
+          1822857.03
+        ],
+        "fabdem_30m_n": 23,
+        "fabdem_30m_min_m": 4.09,
+        "fabdem_30m_p25_m": 4.355,
+        "fabdem_30m_median_m": 4.62,
+        "fabdem_30m_max_m": 5.28,
+        "dem_25m_raw_n": 26,
+        "dem_25m_raw_min_m": 4.138,
+        "dem_25m_raw_p25_m": 4.41,
+        "dem_25m_raw_median_m": 4.666,
+        "dem_25m_raw_max_m": 5.216,
+        "dem_25m_final_min_m": 4.138,
+        "dem_25m_final_p25_m": 4.409,
+        "dem_25m_final_median_m": 4.666,
+        "dem_25m_final_max_m": 5.216
+      }
     }
   },
-  "critical_road_field": "is_crit",
-  "counts": {
-    "river_polygons": 1,
-    "dyke_features": 1,
-    "road_segments_total": 689,
-    "road_segments_outside_dyke": 382,
-    "road_segments_inside_dyke": 307,
-    "road_connected_components": 1,
-    "critical_roads": 3,
-    "buildings_total": 2400,
-    "buildings_outside_dyke": 1600,
-    "buildings_inside_dyke": 800,
-    "rescue_centers": 5
+  "roads": {
+    "buffered_query_deg": 0.003,
+    "buffered_nodes_total": 1898,
+    "buffered_nodes_lcc": 1878,
+    "clipped_disconnected_stub_nodes_dropped": 37,
+    "segments_total": 1806,
+    "bridge_segments": 26,
+    "total_length_km": 150.893,
+    "dry_connected_components": 1,
+    "phu_luu_segments": 1,
+    "dap_da_segments": 1,
+    "con_hen_connected_dry": true,
+    "con_hen_connected_without_phu_luu": false,
+    "by_subzone": {
+      "con_hen": 55,
+      "dong_ba_gia_hoi": 498,
+      "phu_hoi_vy_da": 1032,
+      "citadel_high": 221
+    },
+    "critical_roads": [
+      {
+        "key": "dap_da",
+        "osm_way_id": 39419049,
+        "road_id": 610,
+        "name": "Đập Đá",
+        "highway": "secondary",
+        "subzone": "phu_hoi_vy_da",
+        "length_m": 199.8,
+        "is_bridge": 1,
+        "pass_lvl": 2.05,
+        "wet_lvl": 0.5
+      },
+      {
+        "key": "phu_luu",
+        "osm_way_id": 173157611,
+        "road_id": 887,
+        "name": "Cầu Phú Lưu",
+        "highway": "residential",
+        "subzone": "con_hen",
+        "length_m": 123.5,
+        "is_bridge": 1,
+        "pass_lvl": 3.65,
+        "wet_lvl": 0.5
+      },
+      {
+        "key": "chuong_duong",
+        "osm_way_id": 39419268,
+        "road_id": 638,
+        "name": "Chương Dương",
+        "highway": "residential",
+        "subzone": "dong_ba_gia_hoi",
+        "length_m": 361.8,
+        "is_bridge": 0,
+        "pass_lvl": 3.67,
+        "wet_lvl": 3.291
+      },
+      {
+        "key": "nguyen_cong_tru",
+        "osm_way_id": 39418911,
+        "road_id": 595,
+        "name": "Nguyễn Công Trứ",
+        "highway": "residential",
+        "subzone": "phu_hoi_vy_da",
+        "length_m": 155.4,
+        "is_bridge": 0,
+        "pass_lvl": 4.66,
+        "wet_lvl": 4.138
+      }
+    ],
+    "closure_rule": "Đường mặt đất đóng khi H >= pass_lvl và H >= wet_lvl. wet_lvl là mực nước thấp nhất lan từ sông theo 8 hướng đến một ô chứa đoạn đường có chiều dài dương. Cầu và tràn (is_bridge=1) chỉ dùng pass_lvl. H đã gồm độ lệch kịch bản.",
+    "pass_lvl_scenario_note": "Các giá trị pass_lvl (Đập Đá 2,05 m, Phú Lưu 3,65 m, cầu cao >= 6,50 m, đường mặt đất p25+0,35 m) là tham số kịch bản theo thang Kim Long, không phải giờ đóng cầu thực tế hay chỉ dẫn an toàn."
   },
-  "critical_road_details": [
-    {
-      "road_id": 217,
-      "name": "Phố Phúc Xá",
-      "highway": "residential",
-      "length_m": 193.9
+  "buildings": {
+    "source": "Microsoft Global ML Building Footprints (Vietnam quadkeys 132213000, 132213001)",
+    "catalog_url": "https://bfppub.blob.core.windows.net/$web/2026-11-12/dataset-links.csv",
+    "quadkey_urls": {
+      "132213000": "https://bfppub.z5.web.core.windows.net/2026-11-12/global-buildings.geojsonl/RegionName=Vietnam/quadkey=132213000/part-00140-4b4e6876-7466-49a9-940f-834dab87ccde.c000.csv.gz",
+      "132213001": "https://bfppub.z5.web.core.windows.net/2026-11-12/global-buildings.geojsonl/RegionName=Vietnam/quadkey=132213001/part-00049-4b4e6876-7466-49a9-940f-834dab87ccde.c000.csv.gz"
     },
-    {
-      "road_id": 337,
-      "name": "Phố Chương Dương Độ",
-      "highway": "tertiary",
-      "length_m": 170.4
+    "license": "CDLA-Permissive-2.0 (Microsoft); OSM attribute enrichment © OpenStreetMap contributors (ODbL)",
+    "raw_ms_polygons_loaded_in_cache": 21331,
+    "ms_valid_ge20m2_in_window": 18749,
+    "dropped_centroid_in_water": 61,
+    "dropped_water_overlap_gt_30pct": 2,
+    "dropped_road_dist_gt_220m": 20,
+    "filtered_footprints_total": 18666,
+    "clusters_50m_total": 2969,
+    "clusters_elevation_split_cells": 40,
+    "cluster_elevation_limit_m": 1.2,
+    "cluster_max_elevation_span_m": 1.199,
+    "dem_cell": "dem_col,dem_row từ 0 ở góc tây bắc, lấy theo trọng tâm đa giác đại diện. Hộ dùng x,y nhà gốc.",
+    "con_hen_clusters": 88,
+    "con_hen_footprints": 623,
+    "osm_buildings_in_window_reference": 2130,
+    "total_area_before_cluster_m2": 2169372.73,
+    "total_area_after_cluster_m2": 2169372.73,
+    "area_diff_m2": 0.0,
+    "by_subzone_clusters": {
+      "con_hen": 88,
+      "dong_ba_gia_hoi": 742,
+      "phu_hoi_vy_da": 1753,
+      "citadel_high": 386
     },
-    {
-      "road_id": 368,
-      "name": "Phố Phúc Tân",
-      "highway": "tertiary",
-      "length_m": 65.2
-    }
-  ],
-  "rescue_center_details": [
-    {
-      "rc_id": 1,
-      "name": "Trường Tiểu học Nguyễn Trung Trực",
-      "elev_m": 13.8,
-      "capacity": 250,
-      "src_type": "school"
+    "by_subzone_footprints": {
+      "con_hen": 623,
+      "dong_ba_gia_hoi": 5346,
+      "phu_hoi_vy_da": 10135,
+      "citadel_high": 2562
     },
-    {
-      "rc_id": 2,
-      "name": "Đảng uỷ - UBND phường Nguyễn Trung Trực",
-      "elev_m": 14.68,
-      "capacity": 250,
-      "src_type": "townhall"
+    "osm_attribute_coverage": {
+      "footprints_with_osm_name": 356,
+      "footprints_with_osm_amenity": 372,
+      "footprints_with_osm_levels": 23,
+      "footprints_missing_osm_levels": 18643,
+      "missing_levels_pct": 99.88,
+      "note": "Không suy số tầng cho cả cụm từ một công trình; levels trong buildings.shp = 0 khi cụm có nhà thiếu thẻ building:levels trên OSM. Pha 2 dùng bảng buildings_footprints_hue.csv để gán has_upper_refuge theo tham số khai báo trong src/config.py."
     },
-    {
-      "rc_id": 3,
-      "name": "Trường Tiểu học Hồng Hà",
-      "elev_m": 14.91,
-      "capacity": 250,
-      "src_type": "school"
-    },
-    {
-      "rc_id": 4,
-      "name": "Không gian Văn hóa Việt",
-      "elev_m": 13.8,
-      "capacity": 250,
-      "src_type": "community_centre"
-    },
-    {
-      "rc_id": 5,
-      "name": "Trường Tiểu học Trưng Vương",
-      "elev_m": 14.13,
-      "capacity": 250,
-      "src_type": "school"
-    }
-  ],
+    "coverage_comparison_note": "Dữ liệu Microsoft bao phủ đầy đủ 4 vùng nghiên cứu kể cả mũi Bắc Cồn Hến tới 16,490°B (không phát hiện vùng trắng lớn cần bổ sung nguồn thay thế).",
+    "footprints_csv": "data\\processed\\buildings_footprints_hue.csv"
+  },
+  "rescue_centers": {
+    "count": 6,
+    "total_capacity_people": 1500,
+    "north_bank_count": 3,
+    "south_bank_count": 3,
+    "official_roster_disclaimer": "Sáu điểm trú là công trình công cộng có vị trí thật trên OSM được chọn làm địa điểm giả lập trong mô hình nghiên cứu, không thay thế danh sách điểm sơ tán chính thức của chính quyền TP Huế.",
+    "details": [
+      {
+        "rc_id": 1,
+        "osm_way_id": 531031515,
+        "name": "Trường Tiểu học Trần Quốc Toản",
+        "address_post_2025": "10 Lâm Mộng Quang, Phường Phú Xuân, TP. Huế",
+        "subzone": "citadel_high",
+        "bank": "north",
+        "src_type": "school",
+        "elev_m": 5.53,
+        "capacity_people": 240,
+        "dist_to_road_m": 42.9,
+        "access_road_id": 170,
+        "wgs84_lon_lat": [
+          107.584816,
+          16.47114
+        ],
+        "utm_x_y": [
+          775975.25,
+          1822817.3
+        ],
+        "floor_note": "Trường học nhiều tầng trong Kinh thành gần cửa Đông Ba; nền ~5,53 m khô hoàn toàn ở mọi mốc.",
+        "rationale": "Vị trí thật trên OSM bờ Bắc (Phường Phú Xuân) gần chợ Đông Ba/Trần Hưng Đạo, kết nối trực tiếp trục đường chính.",
+        "usability_by_stage": {
+          "0.00m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": true,
+            "usable_with_upper_floor": true
+          },
+          "2.91m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": true,
+            "usable_with_upper_floor": true
+          },
+          "3.50m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          },
+          "3.75m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          },
+          "4.30m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          },
+          "5.05m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          }
+        }
+      },
+      {
+        "rc_id": 2,
+        "osm_way_id": 695810726,
+        "name": "Trường THCS Thống Nhất",
+        "address_post_2025": "21/35 Đặng Dung, Phường Phú Xuân, TP. Huế",
+        "subzone": "citadel_high",
+        "bank": "north",
+        "src_type": "school",
+        "elev_m": 5.43,
+        "capacity_people": 240,
+        "dist_to_road_m": 29.4,
+        "access_road_id": 665,
+        "wgs84_lon_lat": [
+          107.581776,
+          16.475057
+        ],
+        "utm_x_y": [
+          775644.95,
+          1823246.76
+        ],
+        "floor_note": "Khuôn viên trường học nhiều tầng (4.071 m²) phía Đông Kinh thành; nền ~5,43 m khô hoàn toàn ở mọi mốc.",
+        "rationale": "Vị trí thật trên OSM bờ Bắc (Phường Phú Xuân) trong vùng cao Kinh thành, điểm tiếp nhận gần nhất cho hướng di dời từ Gia Hội (~1,19 km) và Đông Ba.",
+        "usability_by_stage": {
+          "0.00m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": true,
+            "usable_with_upper_floor": true
+          },
+          "2.91m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": true,
+            "usable_with_upper_floor": true
+          },
+          "3.50m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          },
+          "3.75m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          },
+          "4.30m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          },
+          "5.05m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          }
+        }
+      },
+      {
+        "rc_id": 3,
+        "osm_way_id": 1409730893,
+        "name": "Trường THPT Nguyễn Huệ",
+        "address_post_2025": "83 Đinh Tiên Hoàng, Phường Phú Xuân, TP. Huế",
+        "subzone": "citadel_high",
+        "bank": "north",
+        "src_type": "school",
+        "elev_m": 4.58,
+        "capacity_people": 240,
+        "dist_to_road_m": 45.3,
+        "access_road_id": 291,
+        "wgs84_lon_lat": [
+          107.578646,
+          16.475499
+        ],
+        "utm_x_y": [
+          775310.03,
+          1823291.49
+        ],
+        "floor_note": "Trường THPT công lập khuôn viên rộng (~14.048 m²) nhiều dãy nhà cao tầng; nền khô tới ~4,58 m (qua đỉnh 2023), tầng trên an toàn ở đỉnh 5,05 m.",
+        "rationale": "Trường công lập lớn trên OSM bờ Bắc (Phường Phú Xuân), cách RC2 ~350 m và cách trung tâm Gia Hội ~1,44 km; làm điểm tiếp nhận dự phòng nối tiếp cho bờ Bắc.",
+        "usability_by_stage": {
+          "0.00m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": true,
+            "usable_with_upper_floor": true
+          },
+          "2.91m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": true,
+            "usable_with_upper_floor": true
+          },
+          "3.50m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          },
+          "3.75m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          },
+          "4.30m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          },
+          "5.05m": {
+            "ground_dry": false,
+            "road_access_open": false,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          }
+        }
+      },
+      {
+        "rc_id": 4,
+        "osm_way_id": 695770476,
+        "name": "UBND Thành phố Huế",
+        "address_post_2025": "16 Lê Lợi, Phường Thuận Hóa, TP. Huế",
+        "subzone": "phu_hoi_vy_da",
+        "bank": "south",
+        "src_type": "townhall",
+        "elev_m": 6.37,
+        "capacity_people": 240,
+        "dist_to_road_m": 61.7,
+        "access_road_id": 1211,
+        "wgs84_lon_lat": [
+          107.585244,
+          16.461936
+        ],
+        "utm_x_y": [
+          776034.08,
+          1821798.85
+        ],
+        "floor_note": "Công sở 4 tầng trên OSM (building:levels=4) trục Lê Lợi; nền ~6,37 m khô hoàn toàn ở mọi mốc.",
+        "rationale": "Trụ sở công cộng trọng điểm bờ Nam (Phường Thuận Hóa) có thông tin số tầng trực tiếp từ OSM và cao trình vượt xa đỉnh lũ.",
+        "usability_by_stage": {
+          "0.00m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": true,
+            "usable_with_upper_floor": true
+          },
+          "2.91m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": true,
+            "usable_with_upper_floor": true
+          },
+          "3.50m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          },
+          "3.75m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          },
+          "4.30m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          },
+          "5.05m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          }
+        }
+      },
+      {
+        "rc_id": 5,
+        "osm_way_id": 1033691531,
+        "name": "Trường ĐH Sư phạm - ĐH Huế",
+        "address_post_2025": "34 Lê Lợi, Phường Thuận Hóa, TP. Huế",
+        "subzone": "phu_hoi_vy_da",
+        "bank": "south",
+        "src_type": "university",
+        "elev_m": 5.48,
+        "capacity_people": 300,
+        "dist_to_road_m": 71.6,
+        "access_road_id": 1605,
+        "wgs84_lon_lat": [
+          107.592384,
+          16.468039
+        ],
+        "utm_x_y": [
+          776788.14,
+          1822484.28
+        ],
+        "floor_note": "Khuôn viên đại học nhiều tòa nhà cao tầng trên đường Lê Lợi (~37.700 m²); nền ~5,48 m khô hoàn toàn ở mọi mốc.",
+        "rationale": "Vị trí thật trên OSM bờ Nam (Phường Thuận Hóa) sát khu vực Đập Đá – Nguyễn Công Trứ – Phú Hội, đường tiếp cận trục lớn.",
+        "usability_by_stage": {
+          "0.00m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": true,
+            "usable_with_upper_floor": true
+          },
+          "2.91m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": true,
+            "usable_with_upper_floor": true
+          },
+          "3.50m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          },
+          "3.75m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          },
+          "4.30m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          },
+          "5.05m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          }
+        }
+      },
+      {
+        "rc_id": 6,
+        "osm_way_id": 1570130361,
+        "name": "Trường THPT Nguyễn Trường Tộ",
+        "address_post_2025": "3 Nguyễn Tri Phương, Phường Thuận Hóa, TP. Huế",
+        "subzone": "phu_hoi_vy_da",
+        "bank": "south",
+        "src_type": "school",
+        "elev_m": 4.76,
+        "capacity_people": 240,
+        "dist_to_road_m": 53.7,
+        "access_road_id": 129,
+        "wgs84_lon_lat": [
+          107.591712,
+          16.464918
+        ],
+        "utm_x_y": [
+          776720.85,
+          1822137.88
+        ],
+        "floor_note": "Trường THPT công lập nhiều tầng trung tâm khu vực Phú Hội; nền đất khô tới ~4,76 m (qua đỉnh 2023), tầng trên an toàn ở đỉnh 5,05 m.",
+        "rationale": "Trường THPT công lập bờ Nam (Phường Thuận Hóa) nằm giữa cụm Phú Hội – Nguyễn Công Trứ, giảm quãng đường sơ tán nội khu.",
+        "usability_by_stage": {
+          "0.00m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": true,
+            "usable_with_upper_floor": true
+          },
+          "2.91m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": true,
+            "usable_with_upper_floor": true
+          },
+          "3.50m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          },
+          "3.75m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          },
+          "4.30m": {
+            "ground_dry": true,
+            "road_access_open": true,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          },
+          "5.05m": {
+            "ground_dry": false,
+            "road_access_open": false,
+            "route_via_phu_luu": false,
+            "usable_with_upper_floor": true
+          }
+        }
+      }
+    ]
+  },
+  "kim_long_alarm_levels_m": {
+    "BD1": 1.0,
+    "BD2": 2.0,
+    "BD3": 3.5
+  },
   "flood_curves": {
-    "moderate": {
-      "rows": 226,
-      "start_m": 7.5,
-      "mid_90m": 8.9345,
-      "peak_m": 10.4,
-      "end_225m": 10.4
+    "oct2025": {
+      "rows": 901,
+      "start_05h_m": 2.91,
+      "at_08h_180m": 3.75,
+      "at_08h30_210m": 3.8592,
+      "at_11h_360m": 4.3,
+      "at_17h_720m": 4.9259,
+      "end_20h_900m": 5.05,
+      "peak_m": 5.05,
+      "peak_minute": 900,
+      "knots_used": [
+        {
+          "local_time": "2025-10-27T05:00+07:00",
+          "minute": 0,
+          "water_level_m": 2.91,
+          "source_label": "Trực ban PCTT",
+          "source_url": "https://phongchongthientai.mard.gov.vn/Pages/bao-cao-nhanh-cong-tac-truc-ban-pctt-ngay-26-10-2025.aspx"
+        },
+        {
+          "local_time": "2025-10-27T08:00+07:00",
+          "minute": 180,
+          "water_level_m": 3.75,
+          "source_label": "Báo Văn Hóa",
+          "source_url": "https://baovanhoa.vn/doi-song/song-huong-vuot-bao-dong-3-nhieu-noi-tai-hue-phai-di-chuyen-bang-ghe-177206.html"
+        },
+        {
+          "local_time": "2025-10-27T11:00+07:00",
+          "minute": 360,
+          "water_level_m": 4.3,
+          "source_label": "VTV",
+          "source_url": "https://vtv.vn/du-bao-lu-lich-su-tren-cac-song-tai-thanh-pho-hue-100251027142745514.htm"
+        },
+        {
+          "local_time": "2025-10-27T20:00+07:00",
+          "minute": 900,
+          "water_level_m": 5.05,
+          "source_label": "Bản tin lũ, trang 1",
+          "source_url": "https://cdn.thuvienphapluat.vn/phap-luat/2022-2/LVPD/nam-2025/ngap-lut-28-10.pdf#page=1"
+        }
+      ]
     },
-    "extreme": {
-      "rows": 226,
-      "start_m": 8.2,
-      "mid_90m": 9.7335,
-      "peak_m": 11.3,
-      "end_225m": 11.3
+    "nov2023": {
+      "rows": 901,
+      "start_05h_m": 3.8655,
+      "at_08h_180m": 4.21,
+      "at_08h30_210m": 4.2248,
+      "at_11h_360m": 4.2844,
+      "at_17h_720m": 4.34,
+      "end_20h_900m": 4.2175,
+      "peak_m": 4.34,
+      "peak_minute": 720,
+      "knots_used": [
+        {
+          "local_time": "2023-11-14T19:00+07:00",
+          "minute": -600,
+          "water_level_m": 2.34,
+          "source_label": "VTC News",
+          "source_url": "https://baomoi.com/lu-tren-cac-song-o-thua-thien-hue-quang-nam-co-the-dat-dinh-trong-6-12-gio-toi-c47529548.epi"
+        },
+        {
+          "local_time": "2023-11-15T06:00+07:00",
+          "minute": 60,
+          "water_level_m": 3.99,
+          "source_label": "Trực ban PCTT",
+          "source_url": "https://phongchongthientai.mard.gov.vn/Pages/bao-cao-nhanh-cong-tac-truc-ban-pctt-ngay-14-11-2023.aspx"
+        },
+        {
+          "local_time": "2023-11-15T08:00+07:00",
+          "minute": 180,
+          "water_level_m": 4.21,
+          "source_label": "Huế Ngày Nay",
+          "source_url": "https://huengaynay.vn/chinh-tri-xa-hoi/canh-bao-ngap-lut-keo-dai-de-phong-lu-quet-sat-lo-dat-134940.html"
+        },
+        {
+          "local_time": "2023-11-15T17:00+07:00",
+          "minute": 720,
+          "water_level_m": 4.34,
+          "source_label": "Sách trắng PCTT 2023, trang 73",
+          "source_url": "https://phongchongthientai.mard.gov.vn/FileUpload/2024-05/Hpk9nDyULkuEzfd500.%20S%C3%A1ch%20tr%E1%BA%AFng%20n%C4%83m%202023%20%28full%29.pdf#page=73"
+        },
+        {
+          "local_time": "2023-11-16T01:00+07:00",
+          "minute": 1200,
+          "water_level_m": 3.66,
+          "source_label": "VietnamNet",
+          "source_url": "https://vietnamnet.vn/mien-trung-doi-mat-to-hop-thien-tai-mua-lu-lon-con-dien-bien-kho-luong-2215378.html"
+        }
+      ]
     }
   },
-  "preview_image": "results\\figures\\gis_00_study_area_overview.png",
-  "building_exposure": {
-    "outside_flooded_at_10_40m_pct": 39.2,
-    "outside_flooded_at_11_30m_pct": 93.2
-  }
+  "official_bulletins_counts": {
+    "oct2025": 8,
+    "nov2023": 6
+  },
+  "official_bulletins_note": "Giờ phát theo bản tin gốc hoặc giờ đăng bài đương thời. Kênh truyền trong mô hình là giả định. Tin chưa đến hộ chưa được dùng. Khi cùng nhận nhiều bản tin, không dùng quan trắc cũ để thay thế số đo mới hơn của cùng trạm.",
+  "preview_image": "results\\figures\\gis_00_hue_study_area_overview.png"
 }

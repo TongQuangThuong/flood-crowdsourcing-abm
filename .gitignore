@@ -27,9 +27,12 @@ models/checkpoints/
 *.bin
 *.safetensors
 
-# Temporary raw downloads / raster caches
+# Temporary raw downloads / raster & GIS caches
+data/raw/gis_cache/
 data/raw/*.zip
 data/raw/*.tar.gz
+data/raw/*.json.gz
+data/raw/*.jsonl.gz
 data/raw/*.tif
 data/raw/*.tiff
 data/raw/*.tmp
