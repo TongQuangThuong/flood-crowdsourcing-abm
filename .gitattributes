@@ -1,0 +1,9 @@
+# Preserve the byte-level SHA-256 recorded in results/ml/best_model.json.
+data/processed/test_predictions_best.csv text eol=lf
+models/classical/*.joblib binary
+
+# Keep regenerated scenario bundles and audits identical across checkouts.
+data/gama_inputs/*/*.csv text eol=lf
+gama_project/includes/*/*.csv text eol=lf
+results/event_audit/*.csv text eol=lf
+results/ml/triage_metrics.csv text eol=lf

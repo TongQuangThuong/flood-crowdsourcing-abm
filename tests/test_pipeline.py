@@ -29,10 +29,13 @@ import math
 from pathlib import Path
 
 import geopandas as gpd
+import joblib
 import networkx as nx
 import numpy as np
 import pandas as pd
+import pytest
 import shapely as sh
+from PIL import Image
 from pyproj import CRS, Transformer
 from rasterio.features import rasterize, shapes
 from rasterio.transform import from_origin, rowcol
@@ -41,16 +44,27 @@ from shapely.geometry import Point, box
 from shapely.ops import unary_union
 
 from src.config import (
+    ALL_MODEL_NAMES,
     ARCHIVE_HANOI_GIS_DIR,
     BBOX_WGS84,
+    BEST_MODEL_META_PATH,
     BUILDING_CLUSTER_ELEV_SPLIT_M,
     BUILDINGS_FOOTPRINTS_PATH,
+    CANDIDATE_REPORTS_PER_SCENARIO,
+    CLASSICAL_MODEL_NAMES,
+    CLASSICAL_MODELS_DIR,
     CLEAN_DATASET_PATH,
     CON_HEN_MIN_CLUSTERS_WARN,
+    CROWD_DELAY_PROFILES_MIN,
+    CROWD_EVENT_COLUMNS,
     CRS_UTM,
     CRS_WGS84,
+    CV_FOLDS,
+    CV_RESULTS_PATH,
     DEM_CELLSIZE_M,
     DEM_RAW_BACKUP_PATH,
+    EVENT_AUDIT_COLUMNS,
+    EVENT_AUDIT_DIR,
     FIGURES_DIR,
     FLOOD_CURVE_PATHS,
     FLOOD_SCENARIOS,
@@ -65,11 +79,21 @@ from src.config import (
     GIS_RESCUE_CENTERS_PATH,
     GIS_RIVER_PATH,
     GIS_ROADS_PATH,
+    HOUSEHOLD_COLUMNS,
+    HOUSEHOLD_SIZE_COUNTS_1000,
+    ID_TO_LABEL,
+    INCIDENT_COLUMNS,
     KIM_LONG_KNOTS,
     LABEL_NAMES,
     LABEL_TO_ID,
     MAX_ISLAND_RIVER_OVERLAP_M2,
     MIN_BUILDING_AREA_M2,
+    ML_FIGURE_PATHS,
+    ML_RESULTS_DIR,
+    NB_HOUSEHOLDS,
+    NB_SIMULATED_PEOPLE,
+    NB_VULNERABLE_HOUSEHOLDS,
+    NON_RESIDENTIAL_AMENITIES,
     NUM_CRITICAL_ROADS,
     NUM_RESCUE_CENTERS,
     OFFICIAL_BULLETIN_COLUMNS,
@@ -79,24 +103,54 @@ from src.config import (
     RAW_CATEGORIES_PATH,
     RAW_DATA_DIR,
     RAW_MESSAGES_PATH,
+    REPORT_LINK_COLUMNS,
     RESCUE_CENTER_CAPACITY_MAX,
     RESCUE_CENTER_CAPACITY_MIN,
     RIVER_CARVE_MAX_ELEV_M,
     ROAD_PASS_LEVEL_RULES_M,
+    SENSITIVITY_SEEDS,
+    SERVICE_LABELS,
+    SIM_SEEDS,
     SIM_START_HOUR_VN,
     SIM_TOTAL_MINUTES,
     SUBZONES,
+    TEST_COMPARISON_PATH,
     TEST_PATH,
+    TEST_PREDICTIONS_BEST_PATH,
     TEST_RATIO,
+    TFIDF_PARAMS,
     TRAIN_PATH,
     TRAIN_RATIO,
+    TRANSFORMER_MODEL_DIR,
+    TRIAGE_METRICS_PATH,
+    VAL_COMPARISON_PATH,
     VAL_PATH,
     VAL_RATIO,
     VN_ZEROSHOT_MAX_WELL_MEANING_IRRELEVANT,
     VN_ZEROSHOT_MIN_WELL_MEANING_IRRELEVANT,
     VN_ZEROSHOT_PATH,
     VN_ZEROSHOT_PER_CLASS,
+    VN_ZEROSHOT_PREDS_PATH,
+    VN_ZEROSHOT_RESULTS_PATH,
     VN_ZEROSHOT_TOTAL,
+    compute_ml_triage_priority,
+    scenario_name,
+)
+from src.model_validation import (
+    checkpoint_checksums,
+    select_best_model,
+    triage_metrics,
+    verify_predictions,
+)
+from src.generate_gama_events import (
+    build_candidate_report_plan,
+    compute_road_shelter_disconnect_stages,
+    default_phase4_scenario_specs,
+    generate_households,
+    generate_incidents,
+    load_hue_gis_context,
+    materialize_event_streams,
+    simulate_online_matchmaker_dedup,
 )
 from src.prepare_gis_hue import (
     connected_flood_levels,
@@ -637,3 +691,529 @@ def test_preview_gaml_overview_and_hanoi_cleanup() -> None:
         FIGURES_DIR / "gis_00_study_area_overview.png",
     ):
         assert not legacy_path.exists(), f"Legacy Hanoi file still in active path: {legacy_path}"
+
+
+# ------------------------------------------------------------------------------
+# 6. Phase 2 — Classical 5-fold CV, XLM-R checkpoint, validation locking & figures
+# ------------------------------------------------------------------------------
+
+
+def test_classical_5fold_cv_and_saved_pipelines() -> None:
+    assert CV_RESULTS_PATH.exists(), "Missing results/ml/cv_results.csv"
+    cv_df = pd.read_csv(CV_RESULTS_PATH, encoding="utf-8")
+    assert set(cv_df["model"]) == set(CLASSICAL_MODEL_NAMES)
+    assert len(cv_df) == len(CLASSICAL_MODEL_NAMES) == 4
+    assert (cv_df["n_folds"] == CV_FOLDS).all()
+    assert not cv_df.isna().any().any()
+    assert ((cv_df["f1_macro_mean"] > 0.40) & (cv_df["f1_macro_mean"] <= 1.0)).all()
+    assert (cv_df["f1_macro_std"] >= 0.0).all()
+
+    folds_path = ML_RESULTS_DIR / "cv_folds_detail.csv"
+    assert folds_path.exists()
+    folds_df = pd.read_csv(folds_path, encoding="utf-8")
+    assert len(folds_df) == len(CLASSICAL_MODEL_NAMES) * CV_FOLDS == 20
+
+    # Verify statistical balanced class weights N / (K * N_c) recorded from train.csv
+    train_df = pd.read_csv(TRAIN_PATH, encoding="utf-8")
+    meta = json.loads((ML_RESULTS_DIR / "classical_train_meta.json").read_text(encoding="utf-8"))
+    n_train = len(train_df)
+    k = len(LABEL_NAMES)
+    for lbl in LABEL_NAMES:
+        n_c = int((train_df["label"] == lbl).sum())
+        expected_w = n_train / (k * n_c)
+        assert math.isclose(meta["class_weights_balanced_train"][lbl], expected_w, rel_tol=1e-4)
+
+    # Verify all 4 joblib pipelines load, retain exact TF-IDF params, and output valid 5-class probabilities
+    sample_texts = ["flood water rising need rescue boat", "hello how are you today"]
+    for m in CLASSICAL_MODEL_NAMES:
+        artifact = CLASSICAL_MODELS_DIR / f"{m}.joblib"
+        assert artifact.exists(), f"Missing classical model artifact: {artifact}"
+        pipe = joblib.load(artifact)
+        vec = pipe.named_steps["tfidf"]
+        assert tuple(vec.ngram_range) == tuple(TFIDF_PARAMS["ngram_range"])
+        assert vec.max_features == TFIDF_PARAMS["max_features"]
+        assert vec.sublinear_tf == TFIDF_PARAMS["sublinear_tf"]
+        assert vec.min_df == TFIDF_PARAMS["min_df"]
+
+        probs = pipe.predict_proba(sample_texts)
+        assert probs.shape == (len(sample_texts), len(LABEL_NAMES))
+        assert np.all(probs >= 0.0) and np.allclose(probs.sum(axis=1), 1.0, atol=1e-5)
+
+
+def test_xlmr_local_checkpoint() -> None:
+    if not TRANSFORMER_MODEL_DIR.exists():
+        pytest.skip("Optional XLM-R weights are excluded from Git. Install the original checkpoint to verify it.")
+    assert (TRANSFORMER_MODEL_DIR / "config.json").exists()
+    cfg = json.loads((TRANSFORMER_MODEL_DIR / "config.json").read_text(encoding="utf-8"))
+    assert len(cfg["id2label"]) == len(LABEL_NAMES) == 5
+    assert cfg["label2id"] == LABEL_TO_ID
+    meta = json.loads(BEST_MODEL_META_PATH.read_text(encoding="utf-8"))
+    if meta["selected_model"] == "xlm_roberta":
+        assert checkpoint_checksums(TRANSFORMER_MODEL_DIR) == meta["checkpoint_sha256"]
+
+
+def test_xlmr_training_history_and_sqrt_weights() -> None:
+    hist_path = ML_RESULTS_DIR / "xlmr_train_history.json"
+    assert hist_path.exists()
+    hist = json.loads(hist_path.read_text(encoding="utf-8"))
+    assert hist["actual_config"]["max_length"] == 128
+    assert hist["actual_config"]["epochs"] == 4
+    assert hist["actual_config"]["effective_batch_size"] == 32
+    assert 1 <= int(hist["best_epoch"]) <= 4
+    assert len(hist["epoch_history"]) == 4
+
+    # Verify CrossEntropyLoss used exact sqrt(N / (K * N_c)) on train.csv
+    train_df = pd.read_csv(TRAIN_PATH, encoding="utf-8")
+    n_train = len(train_df)
+    k = len(LABEL_NAMES)
+    for lbl in LABEL_NAMES:
+        n_c = int((train_df["label"] == lbl).sum())
+        expected_sqrt = math.sqrt(n_train / (k * n_c))
+        assert math.isclose(hist["class_weights_sqrt_train"][lbl], expected_sqrt, rel_tol=1e-4)
+
+
+def test_validation_locking_test_predictions_vn_zeroshot_and_figures() -> None:
+    val_comp = pd.read_csv(VAL_COMPARISON_PATH, encoding="utf-8")
+    test_comp = pd.read_csv(TEST_COMPARISON_PATH, encoding="utf-8")
+    vn_res = pd.read_csv(VN_ZEROSHOT_RESULTS_PATH, encoding="utf-8")
+    vn_preds = pd.read_csv(VN_ZEROSHOT_PREDS_PATH, encoding="utf-8")
+    best_meta = json.loads(BEST_MODEL_META_PATH.read_text(encoding="utf-8"))
+
+    assert set(val_comp["model"]) == set(ALL_MODEL_NAMES)
+    assert set(test_comp["model"]) == set(ALL_MODEL_NAMES)
+
+    # CV std reported ONLY for models that actually ran CV (4 classical, NaN for XLM-R)
+    for m in CLASSICAL_MODEL_NAMES:
+        row_v = val_comp[val_comp["model"] == m].iloc[0]
+        assert bool(row_v["ran_5fold_cv"]) is True
+        assert np.isfinite(row_v["cv_f1_macro_std"])
+        assert pd.isna(row_v["gpu_latency_sec_per_1000"])
+    xlmr_v = val_comp[val_comp["model"] == "xlm_roberta"].iloc[0]
+    assert bool(xlmr_v["ran_5fold_cv"]) is False
+    assert pd.isna(xlmr_v["cv_f1_macro_std"])
+    assert float(xlmr_v["cpu_latency_sec_per_1000"]) > 0.0
+
+    # Validation-based locking contract (Plan Section 6):
+    # Perturbing test or Vietnamese metrics CANNOT change select_best_model(val_comp).
+    selection = select_best_model(val_comp)
+    assert best_meta["locked_before_test"] is True
+    assert best_meta["selection_split"] == "val.csv"
+    assert best_meta["selected_model"] == selection["selected_model"]
+    assert best_meta["checkpoint_sha256"]
+    assert all(len(digest) == 64 for digest in best_meta["checkpoint_sha256"].values())
+    if selection["model_type"] == "classical":
+        assert checkpoint_checksums(PROJECT_ROOT / best_meta["model_path"]) == best_meta["checkpoint_sha256"]
+    assert int(test_comp["is_locked_best"].sum()) == 1
+    assert test_comp.loc[test_comp["is_locked_best"], "model"].iloc[0] == best_meta["selected_model"]
+
+    # Unit-test tie-breaking rules of select_best_model (F1-macro -> Recall help_shelter -> CPU latency)
+    synth_val = pd.DataFrame(
+        [
+            {"model": "m_low_f1", "f1_macro": 0.70, "recall_help_shelter": 0.99, "cpu_latency_sec_per_1000": 0.01},
+            {"model": "m_tie_slow", "f1_macro": 0.80, "recall_help_shelter": 0.85, "cpu_latency_sec_per_1000": 5.00},
+            {"model": "m_tie_fast", "f1_macro": 0.80, "recall_help_shelter": 0.85, "cpu_latency_sec_per_1000": 0.20},
+            {"model": "m_tie_low_rec", "f1_macro": 0.80, "recall_help_shelter": 0.80, "cpu_latency_sec_per_1000": 0.05},
+        ]
+    )
+    assert select_best_model(synth_val)["selected_model"] == "m_tie_fast"
+
+    # Changing test_comp / vn_res arbitrarily does not touch select_best_model(val_comp)
+    fake_test = test_comp.copy()
+    fake_test["f1_macro"] = 0.01
+    fake_vn = vn_res.copy()
+    fake_vn["f1_macro"] = 0.01
+    assert select_best_model(val_comp)["selected_model"] == best_meta["selected_model"]
+
+    # Vietnamese 50-sentence auxiliary test coverage
+    expected_vn_models = {"xlm_roberta"}
+    if best_meta["selected_model"] != "xlm_roberta":
+        expected_vn_models.add(best_meta["selected_model"])
+    assert set(vn_res["model"]) == expected_vn_models
+    assert (vn_res["n_samples"] == VN_ZEROSHOT_TOTAL).all()
+    assert len(vn_preds) == len(expected_vn_models) * VN_ZEROSHOT_TOTAL
+
+    # Locked test predictions contract (data/processed/test_predictions_best.csv)
+    verify_predictions()
+    test_raw = pd.read_csv(TEST_PATH, encoding="utf-8")
+    preds = pd.read_csv(TEST_PREDICTIONS_BEST_PATH, encoding="utf-8")
+    assert len(preds) == len(test_raw) == 3884
+    assert (preds["id"].to_numpy() == test_raw["id"].to_numpy()).all()
+    assert (preds["true_label"].to_numpy() == test_raw["label"].to_numpy()).all()
+    assert (preds["true_priority"].to_numpy() == test_raw["priority"].to_numpy()).all()
+
+    prob_cols = [f"prob_{lbl}" for lbl in LABEL_NAMES]
+    prob_mat = preds[prob_cols].to_numpy(dtype=np.float64)
+    assert np.all(prob_mat >= 0.0) and np.allclose(prob_mat.sum(axis=1), 1.0, atol=1e-4)
+    assert np.allclose(preds["confidence"].to_numpy(), prob_mat.max(axis=1), atol=1e-5)
+    argmax_labels = [ID_TO_LABEL[int(i)] for i in np.argmax(prob_mat, axis=1)]
+    assert preds["pred_label"].tolist() == argmax_labels
+
+    recomputed_prios = [
+        compute_ml_triage_priority(lbl, txt)
+        for lbl, txt in zip(preds["pred_label"].tolist(), preds["text_raw"].astype(str).tolist())
+    ]
+    assert preds["pred_priority"].tolist() == recomputed_prios
+    reported = pd.read_csv(TRIAGE_METRICS_PATH)
+    pd.testing.assert_frame_equal(reported, triage_metrics(preds), atol=5e-7, rtol=0)
+
+    # All 5 ML figures exported at 300 DPI
+    for key, fig_path in ML_FIGURE_PATHS.items():
+        assert fig_path.exists(), f"Missing ML figure {key}: {fig_path}"
+        assert fig_path.stat().st_size > 40_000, f"ML figure {key} unexpectedly small"
+        with Image.open(fig_path) as im:
+            dpi_x, dpi_y = im.info.get("dpi", (0, 0))
+            assert round(dpi_x) >= 299 and round(dpi_y) >= 299, f"{key} DPI={dpi_x}x{dpi_y} < 300"
+
+
+# ------------------------------------------------------------------------------
+# 7. Phase 2 — Road-to-shelter graph parity, households, incidents & crowd streams
+# ------------------------------------------------------------------------------
+
+
+def test_road_shelter_disconnect_matches_networkx_and_oct2025_milestones() -> None:
+    roads = gpd.read_file(GIS_ROADS_PATH)
+    meta = json.loads(GIS_METADATA_PATH.read_text(encoding="utf-8"))
+    shelter_access = {int(d["access_road_id"]) for d in meta["rescue_centers"]["details"]}
+    disc = compute_road_shelter_disconnect_stages(roads, shelter_access)
+
+    def _pt(p: tuple[float, float]) -> tuple[float, float]:
+        return (round(float(p[0]), 2), round(float(p[1]), 2))
+
+    # Compare fast Union-Find disconnect thresholds against brute-force NetworkX across stages
+    for h in (0.0, 2.91, 3.38, 3.39, 3.50, 3.64, 3.65, 3.87, 4.30, 5.05):
+        g = nx.Graph()
+        open_edges: dict[int, tuple[tuple[float, float], tuple[float, float]]] = {}
+        shelter_nodes: set[tuple[float, float]] = set()
+        for r in roads.itertuples():
+            if not road_is_cut(h, r.pass_lvl, r.wet_lvl, r.is_bridge):
+                coords = list(r.geometry.coords)
+                u, v = _pt(coords[0]), _pt(coords[-1])
+                g.add_edge(u, v, road_id=int(r.road_id))
+                open_edges[int(r.road_id)] = (u, v)
+                if int(r.road_id) in shelter_access:
+                    shelter_nodes.add(u)
+                    shelter_nodes.add(v)
+        reachable_nodes: set[tuple[float, float]] = set()
+        for sn in shelter_nodes:
+            if sn in g and sn not in reachable_nodes:
+                reachable_nodes.update(nx.node_connected_component(g, sn))
+        for r in roads.itertuples():
+            rid = int(r.road_id)
+            expected_conn = (rid in open_edges) and (open_edges[rid][0] in reachable_nodes)
+            actual_conn = (h <= 0.0) or (h < disc[rid])
+            assert actual_conn == expected_conn, f"Shelter connectivity mismatch for road {rid} at H={h}"
+
+    # Verify Phase-1 transition note #3 on oct2025 (offset=0.0):
+    # Road 832 (Nguyen Sinh Cung) cuts at minute 95 -> Con Hen/Phu Luu lose shelter route;
+    # Phu Luu (road 887) reaches pass_lvl=3.65 at minute 155.
+    oct_curve = pd.read_csv(FLOOD_CURVE_PATHS["oct2025"])["water_level_m"].to_numpy()
+    r832 = roads[roads["road_id"] == 832].iloc[0]
+    r887 = roads[roads["road_id"] == 887].iloc[0]
+    min_cut_832 = next(m for m, h in enumerate(oct_curve) if road_is_cut(h, r832.pass_lvl, r832.wet_lvl, r832.is_bridge))
+    min_cut_887 = next(m for m, h in enumerate(oct_curve) if road_is_cut(h, r887.pass_lvl, r887.wet_lvl, r887.is_bridge))
+    min_disc_887 = next(m for m, h in enumerate(oct_curve) if h >= disc[887])
+    assert min_cut_832 == 95
+    assert min_disc_887 == 95
+    assert min_cut_887 == 155
+
+
+def test_households_conservation_dem_precision_and_rng_isolation() -> None:
+    fp_df = pd.read_csv(BUILDINGS_FOOTPRINTS_PATH, encoding="utf-8").set_index("footprint_id")
+    header_raw, dem_raw = _read_esri_ascii(DEM_RAW_BACKUP_PATH)
+    size = header_raw["cellsize"]
+    transform = from_origin(
+        header_raw["xllcorner"], header_raw["yllcorner"] + len(dem_raw) * size, size, size
+    )
+
+    for seed in SIM_SEEDS:
+        scen_oct = scenario_name("oct2025", seed, 0.0, "base")
+        scen_nov = scenario_name("nov2023", seed, 0.0, "base")
+        p_oct = GAMA_INPUTS_DIR / scen_oct / "households.csv"
+        p_nov = GAMA_INPUTS_DIR / scen_nov / "households.csv"
+        assert p_oct.exists() and p_nov.exists()
+        # Same seed -> byte-identical households across oct2025 & nov2023 (isolated population RNG)
+        assert p_oct.read_bytes() == p_nov.read_bytes()
+
+        hh = pd.read_csv(p_oct, encoding="utf-8")
+        assert list(hh.columns) == HOUSEHOLD_COLUMNS
+        assert not hh.isna().any().any()
+        assert len(hh) == NB_HOUSEHOLDS == 1000
+        assert int(hh["household_size"].sum()) == NB_SIMULATED_PEOPLE == 3656
+        assert hh["household_size"].value_counts().to_dict() == HOUSEHOLD_SIZE_COUNTS_1000
+        assert int(hh["vulnerable"].sum()) == NB_VULNERABLE_HOUSEHOLDS == 15
+        assert set(hh["subzone"]) == set(SUBZONES)
+
+        # No non-residential amenity footprint chosen
+        linked_am = fp_df.loc[hh["footprint_id"], "osm_amenity"].fillna("").astype(str).str.strip().str.lower()
+        assert (~linked_am.isin(set(NON_RESIDENTIAL_AMENITIES))).all()
+        assert (linked_am == "").all()
+
+        # Full coordinate precision (Phase-1 transition note #1): DEM cell & elev_m exact match!
+        rows, cols = rowcol(transform, hh["home_x"].to_numpy(), hh["home_y"].to_numpy())
+        assert np.array_equal(rows, hh["dem_row"].to_numpy())
+        assert np.array_equal(cols, hh["dem_col"].to_numpy())
+        assert np.array_equal(dem_raw[rows, cols], hh["home_elev_m"].to_numpy())
+
+        # Shared footprint asset conservation (never double-count home_area_m2) & consistent refuge
+        for fid, grp in hh.groupby("footprint_id"):
+            assert math.isclose(float(grp["asset_area_m2"].sum()), float(grp["home_area_m2"].iloc[0]), abs_tol=0.05)
+            assert grp["has_upper_refuge"].nunique() == 1
+            assert grp["refuge_floor_elev_m"].nunique() == 1
+
+    # Also verify households identical across datum offsets & delay profiles for sensitivity seeds
+    for seed in SENSITIVITY_SEEDS:
+        base_bytes = (GAMA_INPUTS_DIR / scenario_name("oct2025", seed, 0.0, "base") / "households.csv").read_bytes()
+        for off in (-0.30, 0.30):
+            assert (GAMA_INPUTS_DIR / scenario_name("oct2025", seed, off, "base") / "households.csv").read_bytes() == base_bytes
+        for dprof in ("fast", "slow"):
+            assert (GAMA_INPUTS_DIR / scenario_name("oct2025", seed, 0.0, dprof) / "households.csv").read_bytes() == base_bytes
+
+
+def test_incidents_receding_water_and_offset_delay_invariants() -> None:
+    # 1. Check oct2025 seed 42 physical milestones & nov2023 pre-existing + receding water
+    inc_oct = pd.read_csv(GAMA_INPUTS_DIR / scenario_name("oct2025", 42, 0.0, "base") / "incidents.csv")
+    inc_nov = pd.read_csv(GAMA_INPUTS_DIR / scenario_name("nov2023", 42, 0.0, "base") / "incidents.csv")
+    assert list(inc_oct.columns) == INCIDENT_COLUMNS
+    assert list(inc_nov.columns) == INCIDENT_COLUMNS
+
+    dap_da_oct = inc_oct[(inc_oct["target_id"] == "RD_0610") & (inc_oct["service_type"] == "close_road")].iloc[0]
+    assert int(dap_da_oct["pre_existing"]) == 1 and int(dap_da_oct["onset_minute"]) == 0
+    r832_oct = inc_oct[(inc_oct["target_id"] == "RD_0832") & (inc_oct["service_type"] == "close_road")].iloc[0]
+    assert int(r832_oct["onset_minute"]) == 95
+    pl_oct = inc_oct[(inc_oct["target_id"] == "RD_0887") & (inc_oct["service_type"] == "close_road")].iloc[0]
+    assert int(pl_oct["onset_minute"]) == 155
+
+    # nov2023 starts above BD III (3.87 m) -> substantial pre-existing incidents AND receding water reopens some!
+    assert int(inc_nov["pre_existing"].sum()) > int(inc_oct["pre_existing"].sum())
+    assert (inc_nov["end_minute"] < SIM_TOTAL_MINUTES).any(), "Expected receding water in nov2023 to resolve some incidents before minute 900"
+
+    # 2. Datum offset sensitivity invariants (-0.30, 0.0, +0.30) on oct2025 seed 42
+    inc_m30 = pd.read_csv(GAMA_INPUTS_DIR / scenario_name("oct2025", 42, -0.30, "base") / "incidents.csv")
+    inc_p30 = pd.read_csv(GAMA_INPUTS_DIR / scenario_name("oct2025", 42, 0.30, "base") / "incidents.csv")
+    assert len(inc_m30) <= len(inc_oct) <= len(inc_p30)
+
+    aud_m30 = pd.read_csv(EVENT_AUDIT_DIR / f"{scenario_name('oct2025', 42, -0.30, 'base')}.csv")
+    aud_000 = pd.read_csv(EVENT_AUDIT_DIR / f"{scenario_name('oct2025', 42, 0.0, 'base')}.csv")
+    aud_p30 = pd.read_csv(EVENT_AUDIT_DIR / f"{scenario_name('oct2025', 42, 0.30, 'base')}.csv")
+
+    a0 = aud_000.set_index("report_id")
+    am = aud_m30.set_index("report_id")
+    ap = aud_p30.set_index("report_id")
+    assert list(a0.index) == list(am.index) == list(ap.index)
+
+    # For matched reports that persist at -0.30 or +0.30: same target & coords, monotonic onset_minute!
+    for rep_id, r0 in a0[a0["true_label"] != "irrelevant"].iterrows():
+        rm = am.loc[rep_id]
+        rp = ap.loc[rep_id]
+        assert rm["target_id"] == r0["target_id"] == rp["target_id"]
+        assert math.isclose(float(rm["target_x"]), float(r0["target_x"]), abs_tol=1e-6)
+        assert math.isclose(float(rp["target_x"]), float(r0["target_x"]), abs_tol=1e-6)
+        if rm["outcome_ml"] != "no_incident_at_offset":
+            assert int(rm["onset_minute"]) >= int(r0["onset_minute"])
+        else:
+            assert int(rm["in_ml_stream"]) == 0 and int(rm["in_oracle_stream"]) == 0
+        if rp["outcome_ml"] != "no_incident_at_offset":
+            assert int(rp["onset_minute"]) <= int(r0["onset_minute"])
+
+    # 3. Delay profile sensitivity invariants (fast / base / slow) on oct2025 seed 42
+    inc_fast = (GAMA_INPUTS_DIR / scenario_name("oct2025", 42, 0.0, "fast") / "incidents.csv").read_bytes()
+    inc_base = (GAMA_INPUTS_DIR / scenario_name("oct2025", 42, 0.0, "base") / "incidents.csv").read_bytes()
+    inc_slow = (GAMA_INPUTS_DIR / scenario_name("oct2025", 42, 0.0, "slow") / "incidents.csv").read_bytes()
+    assert inc_fast == inc_base == inc_slow
+
+    af = pd.read_csv(EVENT_AUDIT_DIR / f"{scenario_name('oct2025', 42, 0.0, 'fast')}.csv").set_index("report_id")
+    ab = aud_000.set_index("report_id")
+    as_ = pd.read_csv(EVENT_AUDIT_DIR / f"{scenario_name('oct2025', 42, 0.0, 'slow')}.csv").set_index("report_id")
+    assert (af["target_id"] == ab["target_id"]).all() and (ab["target_id"] == as_["target_id"]).all()
+    assert (af["pred_label"] == ab["pred_label"]).all() and (ab["pred_label"] == as_["pred_label"]).all()
+    # Monotonic receipt times for all primary & social reports across fast <= base <= slow
+    non_dup = ab["is_duplicate"] == 0
+    assert (af.loc[non_dup, "received_minute"] <= ab.loc[non_dup, "received_minute"]).all()
+    assert (ab.loc[non_dup, "received_minute"] <= as_.loc[non_dup, "received_minute"]).all()
+
+
+def test_rebuild_candidate_plan_and_offsets_in_memory() -> None:
+    ctx = load_hue_gis_context()
+    train = pd.read_csv(TRAIN_PATH)
+    assert ctx.medical_supply_share == train.loc[train.label == "deliver_supply", "priority"].eq(3).mean()
+    flood, seed = "oct2025", 42
+    households = generate_households(seed, ctx)
+    base = generate_incidents(flood, 0.0, households, ctx, sim_seed=seed)
+    plan = build_candidate_report_plan(flood, seed, households, base, ctx)
+    parents = {r["report_id"]: r for r in plan if not r["is_duplicate"]}
+    for report in plan:
+        if report["is_duplicate"]:
+            parent = parents[report["parent_report_id"]]
+            for key in ("bound_target_id", "true_label", "true_priority"):
+                assert report[key] == parent[key]
+
+    for offset in (0.0, -0.3, 0.3):
+        actual = base if offset == 0 else generate_incidents(flood, offset, households, ctx, sim_seed=seed)
+        shared = base.merge(actual, on=["target_id", "service_type"], validate="one_to_one")
+        assert shared["true_priority_x"].equals(shared["true_priority_y"])
+        ml, oracle, audit = materialize_event_streams(plan, actual, "base")
+        scenario = scenario_name(flood, seed, offset, "base")
+        bundle = GAMA_INPUTS_DIR / scenario
+        for frame, path in (
+            (ml, bundle / "crowd_events_ml.csv"),
+            (oracle, bundle / "crowd_events_oracle.csv"),
+            (audit, EVENT_AUDIT_DIR / f"{scenario}.csv"),
+        ):
+            pd.testing.assert_frame_equal(frame, pd.read_csv(path, keep_default_na=False))
+
+
+def test_crowd_streams_causality_oracle_dedup_and_gama_sync() -> None:
+    specs = default_phase4_scenario_specs()
+    assert len(specs) == 22
+    predictions = pd.read_csv(TEST_PREDICTIONS_BEST_PATH).set_index("id")
+    summary = pd.read_csv(EVENT_AUDIT_DIR / "scenarios_summary.csv").set_index("scenario")
+    assert summary.index.is_unique
+    baseline = {}
+    supply_duplicates = []
+    critical_unreported = 0
+
+    for spec in specs:
+        scen_id = scenario_name(spec["flood"], spec["seed"], spec["offset_m"], spec["delay_profile"])
+        in_dir = GAMA_INPUTS_DIR / scen_id
+        sync_dir = GAMA_INCLUDES_DIR / scen_id
+        audit_path = EVENT_AUDIT_DIR / f"{scen_id}.csv"
+        assert audit_path.exists()
+
+        # The private environment link table is separate from both public streams.
+        for fname in ("households.csv", "incidents.csv", "report_links.csv", "crowd_events_ml.csv", "crowd_events_oracle.csv"):
+            assert (in_dir / fname).exists() and (sync_dir / fname).exists()
+            assert (in_dir / fname).read_bytes() == (sync_dir / fname).read_bytes()
+
+        hh = pd.read_csv(in_dir / "households.csv")
+        inc = pd.read_csv(in_dir / "incidents.csv")
+        ml = pd.read_csv(in_dir / "crowd_events_ml.csv")
+        oracle = pd.read_csv(in_dir / "crowd_events_oracle.csv")
+        audit = pd.read_csv(audit_path)
+        links = pd.read_csv(in_dir / "report_links.csv", keep_default_na=False)
+        assert list(links.columns) == REPORT_LINK_COLUMNS
+        assert links["report_id"].is_unique
+        expected = audit.loc[audit["observed_minute"] >= 0, REPORT_LINK_COLUMNS].fillna("")
+        pd.testing.assert_frame_equal(links, expected.reset_index(drop=True))
+
+        # Exact schemas & no data leakage into ML / Oracle streams
+        assert list(ml.columns) == CROWD_EVENT_COLUMNS
+        assert list(oracle.columns) == CROWD_EVENT_COLUMNS
+        assert list(audit.columns) == EVENT_AUDIT_COLUMNS
+        assert len(audit) == CANDIDATE_REPORTS_PER_SCENARIO == 360
+        assert audit["report_id"].is_unique and audit["source_msg_id"].is_unique
+        source = predictions.loc[audit["source_msg_id"]]
+        for column in ("true_label", "true_priority", "pred_label", "pred_priority"):
+            assert audit[column].tolist() == source[column].tolist()
+        np.testing.assert_allclose(audit["confidence"], source["confidence"], rtol=0, atol=1e-6)
+        # A block of sequential IDs must not reveal the original service.
+        ordered = audit.sort_values("report_id")["true_label"]
+        assert ordered.ne(ordered.shift()).sum() > len(LABEL_NAMES)
+        fixed = ["source_msg_id", "target_id", "true_priority", "pred_label", "is_duplicate"]
+        key = (spec["flood"], spec["seed"])
+        current = audit.set_index("report_id")[fixed].sort_index()
+        pd.testing.assert_frame_equal(baseline.setdefault(key, current), current)
+        if spec["offset_m"] == 0 and spec["delay_profile"] == "base":
+            dups = audit.loc[(audit["true_label"] == "deliver_supply") & (audit["is_duplicate"] == 1)]
+            supply_duplicates.append(predictions.loc[dups["source_msg_id"]])
+        assert "incident_id" not in ml.columns and "true_label" not in ml.columns
+        assert "incident_id" not in oracle.columns
+
+        # No irrelevant rows in ML or Oracle streams
+        assert set(ml["service_type"]).issubset(set(SERVICE_LABELS))
+        assert set(oracle["service_type"]).issubset(set(SERVICE_LABELS))
+        assert (oracle["confidence"] == 1.0).all()
+
+        # Chronological sorting by received_minute
+        assert ml["received_minute"].is_monotonic_increasing
+        assert oracle["received_minute"].is_monotonic_increasing
+
+        # Exact stream membership match with audit table
+        ml_aud = audit[audit["in_ml_stream"] == 1].set_index("report_id")
+        or_aud = audit[audit["in_oracle_stream"] == 1].set_index("report_id")
+        assert set(ml["report_id"]) == set(ml_aud.index)
+        assert set(oracle["report_id"]) == set(or_aud.index)
+        assert ml["service_type"].tolist() == ml_aud.loc[ml["report_id"], "pred_label"].tolist()
+        assert ml["triage_tier"].tolist() == ml_aud.loc[ml["report_id"], "pred_priority"].tolist()
+
+        # Oracle contains ZERO false alarms and ZERO misclassifications
+        assert (or_aud["true_label"] != "irrelevant").all()
+        assert (or_aud["incident_id"].fillna("") != "").all()
+        for r in oracle.itertuples():
+            ar = or_aud.loc[r.report_id]
+            assert r.service_type == ar["true_label"]
+            assert int(r.triage_tier) == int(ar["true_priority"])
+
+        # Shared reports between ML and Oracle have identical observed/received minutes & target
+        shared_ids = set(ml["report_id"]) & set(oracle["report_id"])
+        ml_idx = ml.set_index("report_id")
+        or_idx = oracle.set_index("report_id")
+        for rid in shared_ids:
+            assert int(ml_idx.loc[rid, "observed_minute"]) == int(or_idx.loc[rid, "observed_minute"])
+            assert int(ml_idx.loc[rid, "received_minute"]) == int(or_idx.loc[rid, "received_minute"])
+            assert ml_idx.loc[rid, "target_id"] == or_idx.loc[rid, "target_id"]
+
+        # Strict causal ordering: onset <= observed <= received, delay bounds for in-window primaries
+        d_min, d_max = CROWD_DELAY_PROFILES_MIN[spec["delay_profile"]]
+        matched = audit[audit["incident_id"].fillna("") != ""]
+        reference = inc.set_index("incident_id").loc[matched["incident_id"]]
+        assert reference["true_priority"].tolist() == matched["true_priority"].tolist()
+        assert reference["service_type"].tolist() == matched["true_label"].tolist()
+        assert reference["target_id"].tolist() == matched["target_id"].tolist()
+        assert (matched["observed_minute"].to_numpy() <= reference["end_minute"].to_numpy()).all()
+        primaries = matched[matched["is_duplicate"] == 0]
+        assert primaries["incident_id"].is_unique
+        assert set(primaries["incident_id"]) == set(matched["incident_id"])
+        critical = set(inc.loc[inc["is_critical_road"] == 1, "incident_id"])
+        covered = critical.intersection(matched["incident_id"])
+        assert summary.loc[scen_id, "critical_roads_with_candidate_reports"] == len(covered)
+        critical_unreported += len(critical - covered)
+        assert (matched["onset_minute"] >= 0).all()
+        assert (matched["onset_minute"] <= matched["observed_minute"]).all()
+        assert (matched["observed_minute"] <= matched["received_minute"]).all()
+
+        in_win_prim = matched[(matched["pre_existing"] == 0) & (matched["is_duplicate"] == 0)]
+        if not in_win_prim.empty:
+            delays = in_win_prim["received_minute"] - in_win_prim["onset_minute"]
+            assert (delays >= d_min).all() and (delays <= d_max).all()
+
+        # Vulnerable households NEVER self-report
+        vuln_ids = set(hh.loc[hh["vulnerable"] == 1, "household_id"])
+        vuln_reports = matched[matched["target_id"].isin(vuln_ids)]
+        if not vuln_reports.empty:
+            assert (vuln_reports["report_source"] == "neighbor_for_vulnerable").all()
+
+        # Unreported incidents & offline-preserved hotspot duplicates both exist
+        reported_inc = set(matched["incident_id"])
+        assert len(set(inc["incident_id"]) - reported_inc) > 0
+        assert int((matched["is_duplicate"] == 1).sum()) > 0
+        # Confirm ML stream retains raw duplicates (NOT statically deduplicated offline)
+        ml_dup_targets = ml.groupby(["target_id", "service_type"]).size()
+        assert (ml_dup_targets >= 2).any(), f"Expected raw hotspot duplicates in {scen_id} crowd_events_ml.csv"
+
+    # Road weighting must allow zero reports. Both supply tiers can have duplicate reports.
+    assert critical_unreported > 0
+    assert (summary["critical_roads_with_candidate_reports"] == 0).any()
+    duplicate_sources = pd.concat(supply_duplicates)
+    assert set(duplicate_sources["true_priority"]) == {2, 3}
+    assert duplicate_sources["genre"].nunique() > 1
+
+    # Explicit unit test for online Matchmaker dedup contract (Plan Section 6):
+    # - Same target_id + same service_type within 60 m & 15 min -> merged, max confidence forward
+    # - Two DIFFERENT households 10 m apart with same service_type & time -> NEVER merged!
+    # - Same target_id separated by 16 min (> 15 min) -> NEVER merged!
+    synth_events = pd.DataFrame(
+        [
+            {"report_id": "R1", "observed_minute": 100, "received_minute": 110, "service_type": "help_shelter", "triage_tier": 3, "confidence": 0.72, "target_id": "HH_0001", "target_x": 776000.0, "target_y": 1823000.0, "subzone": "con_hen"},
+            {"report_id": "R2", "observed_minute": 105, "received_minute": 120, "service_type": "help_shelter", "triage_tier": 3, "confidence": 0.91, "target_id": "HH_0001", "target_x": 776000.0, "target_y": 1823000.0, "subzone": "con_hen"},
+            {"report_id": "R3", "observed_minute": 106, "received_minute": 120, "service_type": "help_shelter", "triage_tier": 3, "confidence": 0.85, "target_id": "HH_0002", "target_x": 776010.0, "target_y": 1823000.0, "subzone": "con_hen"},
+            {"report_id": "R4", "observed_minute": 130, "received_minute": 140, "service_type": "help_shelter", "triage_tier": 3, "confidence": 0.80, "target_id": "HH_0001", "target_x": 776000.0, "target_y": 1823000.0, "subzone": "con_hen"},
+        ]
+    )
+    deduped, n_merged = simulate_online_matchmaker_dedup(synth_events, radius_m=60.0, window_min=15)
+    assert n_merged == 1
+    assert len(deduped) == 3
+    first_hh1 = next(d for d in deduped if d["first_report_id"] == "R1")
+    assert first_hh1["merged_report_ids"] == ["R1", "R2"]
+    assert math.isclose(first_hh1["confidence"], 0.91, abs_tol=1e-9)
+    assert any(d["target_id"] == "HH_0002" for d in deduped)
+    assert any(d["first_report_id"] == "R4" for d in deduped)

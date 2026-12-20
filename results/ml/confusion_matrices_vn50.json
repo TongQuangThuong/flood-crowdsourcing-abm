@@ -1,0 +1,48 @@
+{
+  "labels": [
+    "help_shelter",
+    "deliver_supply",
+    "close_road",
+    "inform_alert",
+    "irrelevant"
+  ],
+  "confusion_matrices": {
+    "xlm_roberta": [
+      [
+        9,
+        0,
+        0,
+        0,
+        1
+      ],
+      [
+        2,
+        8,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        10,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        1,
+        8,
+        1
+      ],
+      [
+        0,
+        0,
+        0,
+        3,
+        7
+      ]
+    ]
+  }
+}
