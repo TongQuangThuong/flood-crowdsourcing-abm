@@ -1,0 +1,4 @@
+true_label,true_tier_3,predicted_tier_3_hits,missed_tier_3,recall_tier_3,correct_service_and_tier_3,recall_service_and_tier_3
+all,750,432,318,0.576000,412,0.549333
+help_shelter,527,383,144,0.726755,377,0.715370
+deliver_supply,223,49,174,0.219731,35,0.156951

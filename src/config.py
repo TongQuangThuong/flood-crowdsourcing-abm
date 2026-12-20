@@ -12,6 +12,7 @@ for transparency and reproducibility (Plan V2.1, Section 1.2 & Section 5).
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -372,11 +373,100 @@ NON_REACTING_RATE: float = 0.10  # Warning hesitation assumption (may react when
 # Crowd event stream & dispatch parameters (Phase 2 & 3)
 CANDIDATE_REPORTS_PER_SCENARIO: int = 360  # Stratified synthetic report volume per flood & seed
 CROWD_BASE_DELAY_MIN_RANGE: tuple[int, int] = (6, 45)  # minutes from onset to receipt
+CROWD_DELAY_PROFILES_MIN: dict[str, tuple[int, int]] = {
+    "fast": (3, 20),  # Sensitivity: faster reporting / lower congestion (min)
+    "base": CROWD_BASE_DELAY_MIN_RANGE,  # Baseline reporting delay (6-45 min)
+    "slow": (15, 90),  # Sensitivity: congested telecom / delayed social media triage (min)
+}
+SENSITIVITY_SEEDS: list[int] = [42, 102, 202]  # 3 paired seeds for Phase 4 offset & delay sensitivity
 CROWD_DEDUP_RADIUS_M: float = 60.0  # meters; online Matchmaker sliding dedup radius (same target_id)
 CROWD_DEDUP_WINDOW_MIN: int = 15  # minutes; online Matchmaker sliding dedup window
 FIELD_BROADCAST_RADIUS_M: float = 120.0  # meters; local close_road / inform_alert propagation
 FALSE_ALARM_VERIFY_MIN: float = 6.0  # minutes on-site verification for false alarm trips
-MISCLASSIFIED_TIME_MULTIPLIER: float = 1.5  # on-site handling penalty when misclassified but capable
+MISCLASSIFIED_TIME_MULTIPLIER: float = 1.5  # only when the team actually switches services on site
+
+# ML training & evaluation paths / hyperparameters (Phase 2, Plan Section 5.2.1)
+CV_FOLDS: int = 5
+CLASSICAL_MODEL_NAMES: tuple[str, ...] = (
+    "logreg",
+    "linear_svc",
+    "random_forest",
+    "xgboost",
+)
+ALL_MODEL_NAMES: tuple[str, ...] = CLASSICAL_MODEL_NAMES + ("xlm_roberta",)
+MODEL_DISPLAY_NAMES: dict[str, str] = {
+    "logreg": "TF-IDF + Logistic Regression",
+    "linear_svc": "TF-IDF + LinearSVC (Calibrated)",
+    "random_forest": "TF-IDF + Random Forest",
+    "xgboost": "TF-IDF + XGBoost",
+    "xlm_roberta": "XLM-RoBERTa-base (Fine-tuned)",
+}
+TFIDF_PARAMS: dict[str, Any] = {
+    "ngram_range": (1, 2),
+    "max_features": 30000,
+    "sublinear_tf": True,
+    "min_df": 2,
+}
+XLMR_MODEL_NAME: str = "xlm-roberta-base"
+XLMR_TRAIN_CONFIG: dict[str, Any] = {
+    "max_length": 128,
+    "batch_size": 32,
+    "lr": 2e-5,
+    "weight_decay": 0.01,
+    "warmup_ratio": 0.1,
+    "epochs": 4,
+    "bf16": True,
+}
+CV_RESULTS_PATH: Path = ML_RESULTS_DIR / "cv_results.csv"
+VAL_COMPARISON_PATH: Path = ML_RESULTS_DIR / "val_comparison.csv"
+TEST_COMPARISON_PATH: Path = ML_RESULTS_DIR / "test_comparison.csv"
+BEST_MODEL_META_PATH: Path = ML_RESULTS_DIR / "best_model.json"
+TRIAGE_METRICS_PATH: Path = ML_RESULTS_DIR / "triage_metrics.csv"
+VN_ZEROSHOT_RESULTS_PATH: Path = ML_RESULTS_DIR / "vn_zeroshot_results.csv"
+VN_ZEROSHOT_PREDS_PATH: Path = ML_RESULTS_DIR / "vn_zeroshot_predictions.csv"
+ML_FIGURE_PATHS: dict[str, Path] = {
+    "ml_01": FIGURES_DIR / "ml_01_dataset_class_distribution.png",
+    "ml_02": FIGURES_DIR / "ml_02_model_comparison_val_test.png",
+    "ml_03": FIGURES_DIR / "ml_03_confusion_matrix_best.png",
+    "ml_04": FIGURES_DIR / "ml_04_confidence_and_triage_calibration.png",
+    "ml_05": FIGURES_DIR / "ml_05_vn_hue_zeroshot_analysis.png",
+}
+
+# Physical incident thresholds & non-residential building exclusion (Phase 2, Plan Section 5.2.2)
+# All thresholds are documented modeling assumptions shared between incident generation & GAMA.
+NON_RESIDENTIAL_AMENITIES: tuple[str, ...] = (
+    "bank",
+    "bus_station",
+    "cafe",
+    "college",
+    "community_centre",
+    "doctors",
+    "fire_station",
+    "hospital",
+    "library",
+    "marketplace",
+    "monastery",
+    "motorcycle_parking",
+    "parking",
+    "place_of_worship",
+    "police",
+    "post_office",
+    "research_institute",
+    "restaurant",
+    "school",
+    "shelter",
+    "theatre",
+    "townhall",
+    "university",
+)
+INCIDENT_HELP_SHELTER_DEPTH_M: float = 0.50  # m indoor flood depth (no safe upper refuge)
+INCIDENT_HELP_SHELTER_VULN_DEPTH_M: float = 0.30  # m indoor flood depth for vulnerable households
+INCIDENT_HELP_SHELTER_UPPER_ISOLATED_DEPTH_M: float = 1.00  # m deep floor flood + road cut w/ upper refuge
+INCIDENT_DELIVER_SUPPLY_DEPTH_M: float = 0.15  # m matches CONTENT_PREP_MAX_DEPTH_M
+VULNERABLE_NEIGHBOR_REPORT_RADIUS_M: float = 100.0  # m max distance for neighbor reporting on vulnerable HH
+HOTSPOT_DUPLICATE_SHARE: float = 0.25  # Target share of actionable reports that form multi-report hotspots
+CRITICAL_ROAD_REPORT_WEIGHT: float = 8.0  # weighted sampling, no guaranteed reports
+DUPLICATE_REPORT_GAP_MIN_RANGE: tuple[int, int] = (2, 14)  # min gap so duplicates exercise 15-min online dedup
 
 # Upper-floor refuge assignment when OSM building:levels is missing (modeling assumption, fixed per pair)
 UPPER_REFUGE_PROB_BY_SUBZONE: dict[str, float] = {
@@ -417,6 +507,8 @@ OFFICIAL_BULLETIN_COLUMNS: list[str] = [
     "time_note",
 ]
 
+REPORT_LINK_COLUMNS: list[str] = ["report_id", "incident_id"]  # environment only
+
 CROWD_EVENT_COLUMNS: list[str] = [
     "report_id",
     "observed_minute",
@@ -430,6 +522,111 @@ CROWD_EVENT_COLUMNS: list[str] = [
     "subzone",
 ]
 
+HOUSEHOLD_COLUMNS: list[str] = [
+    "household_id",
+    "household_size",
+    "footprint_id",
+    "bld_id",
+    "subzone",
+    "home_x",
+    "home_y",
+    "home_area_m2",
+    "asset_area_m2",
+    "hh_in_footprint",
+    "home_elev_m",
+    "home_wet_lvl",
+    "dem_row",
+    "dem_col",
+    "home_road_id",
+    "has_upper_refuge",
+    "refuge_floor_elev_m",
+    "vulnerable",
+    "non_reacting",
+    "reaction_delay_min",
+    "evac_depth_trigger_m",
+]
+
+INCIDENT_COLUMNS: list[str] = [
+    "incident_id",
+    "target_id",
+    "target_type",
+    "subzone",
+    "target_x",
+    "target_y",
+    "onset_minute",
+    "end_minute",
+    "pre_existing",
+    "service_type",
+    "true_priority",
+    "peak_depth_m",
+    "vulnerable_target",
+    "is_critical_road",
+]
+
+EVENT_AUDIT_COLUMNS: list[str] = [
+    "report_id",
+    "source_msg_id",
+    "incident_id",
+    "target_id",
+    "target_type",
+    "subzone",
+    "target_x",
+    "target_y",
+    "is_duplicate",
+    "report_source",
+    "pre_existing",
+    "onset_minute",
+    "observed_minute",
+    "received_minute",
+    "in_window",
+    "true_label",
+    "true_priority",
+    "pred_label",
+    "pred_priority",
+    "confidence",
+    "in_ml_stream",
+    "in_oracle_stream",
+    "outcome_ml",
+    "filter_reason_ml",
+    "filter_reason_oracle",
+]
+
+_MEDICAL_KEYWORD_PATTERN: re.Pattern[str] = re.compile(
+    r"\b(?:" + "|".join(re.escape(kw) for kw in MEDICAL_KEYWORDS) + r")\b",
+    flags=re.IGNORECASE,
+)
+
+
+def has_medical_emergency_keyword(text: str) -> bool:
+    """Return True if text matches any locked English medical emergency keyword."""
+    if not isinstance(text, str) or not text:
+        return False
+    return bool(_MEDICAL_KEYWORD_PATTERN.search(text))
+
+
+def compute_ml_triage_priority(pred_label: str, text_raw: str) -> int:
+    """Locked TH2 triage priority from predicted label + locked medical keywords."""
+    base = LABEL_BASE_PRIORITY[pred_label]
+    if pred_label == "deliver_supply" and has_medical_emergency_keyword(text_raw):
+        return 3
+    return base
+
+
+def scenario_name(
+    flood: str,
+    seed: int,
+    offset_m: float = 0.0,
+    delay_profile: str = "base",
+) -> str:
+    """Canonical scenario ID encoding flood, seed, datum offset, and delay profile."""
+    if flood not in FLOOD_SCENARIOS:
+        raise ValueError(f"Unsupported flood scenario: {flood}")
+    if delay_profile not in CROWD_DELAY_PROFILES_MIN:
+        raise ValueError(f"Unsupported delay profile: {delay_profile}")
+    cm = int(round(offset_m * 100))
+    sign = "m" if cm < 0 else "p"
+    return f"{flood}_s{int(seed)}_off{sign}{abs(cm):02d}_{delay_profile}"
+
 
 def ensure_directories() -> None:
     """Create all standard project directories if they do not exist."""
@@ -442,7 +639,6 @@ def ensure_directories() -> None:
         GAMA_INCLUDES_DIR,
         GAMA_MODELS_DIR,
         CLASSICAL_MODELS_DIR,
-        TRANSFORMER_MODEL_DIR,
         ML_RESULTS_DIR,
         EVENT_AUDIT_DIR,
         SIM_LOGS_DIR,

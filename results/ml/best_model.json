@@ -1,0 +1,74 @@
+{
+  "locked_at_utc": "2026-12-17T02:16:47.573525+00:00",
+  "locked_before_test": true,
+  "selection_split": "val.csv",
+  "selection_criterion": "highest val f1_macro -> highest val recall_help_shelter -> lowest cpu_latency_sec_per_1000",
+  "selected_model": "xlm_roberta",
+  "display_name": "XLM-RoBERTa-base (Fine-tuned)",
+  "model_type": "transformer",
+  "model_path": "models/xlm_roberta_best",
+  "input_text_column": "text_raw",
+  "val_ranking_order": [
+    "xlm_roberta",
+    "xgboost",
+    "logreg",
+    "random_forest",
+    "linear_svc"
+  ],
+  "val_metrics": {
+    "accuracy": 0.743563,
+    "precision_macro": 0.664362,
+    "recall_macro": 0.711517,
+    "f1_macro": 0.684062,
+    "f1_weighted": 0.749354,
+    "recall_help_shelter": 0.676806,
+    "cpu_latency_sec_per_1000": 40.7431,
+    "gpu_latency_sec_per_1000": 1.0568
+  },
+  "locked_preprocessing": {
+    "classical": "clean_text_tfidf (lowercase ASCII letters + TfidfVectorizer)",
+    "tfidf_params": {
+      "ngram_range": [
+        1,
+        2
+      ],
+      "max_features": 30000,
+      "sublinear_tf": true,
+      "min_df": 2
+    },
+    "transformer": "clean_text_raw (preserve casing/punctuation) + xlm-roberta-base tokenizer (max_length=128)"
+  },
+  "locked_triage_rules": {
+    "label_base_priority": {
+      "help_shelter": 3,
+      "deliver_supply": 2,
+      "close_road": 2,
+      "inform_alert": 1,
+      "irrelevant": 0
+    },
+    "medical_escalation_label": "deliver_supply",
+    "medical_escalation_priority": 3,
+    "medical_keywords_en": [
+      "medical",
+      "hospital",
+      "injured",
+      "bleeding",
+      "sick",
+      "ambulance",
+      "doctor",
+      "medicine",
+      "first aid"
+    ],
+    "decision_threshold": "argmax over 5-class probabilities (no post-hoc threshold tuning on test)"
+  },
+  "confidence_interpretation_note": "Điểm confidence là xác suất dự đoán cao nhất (max probability) từ mô hình huấn luyện trên Figure Eight; chỉ dùng để xếp thứ tự ưu tiên trong cùng bậc điều phối, không phải xác suất xảy ra sự cố thực tế tại TP. Huế.",
+  "cross_lingual_limitation_note": "Các mô hình huấn luyện trên dữ liệu tiếng Anh (Figure Eight). Mô hình TF-IDF không chuyển ngôn ngữ sang tiếng Việt; XLM-RoBERTa hỗ trợ chuyển giao đa ngôn ngữ zero-shot nhưng chưa được tinh chỉnh trên nhật ký lũ tiếng Việt/Hue-S và địa danh đặc thù Huế. Bộ 50 câu tiếng Việt Huế chỉ dùng kiểm thử bổ sung.",
+  "checksum_origin": "backfilled_from_existing_checkpoint_and_predictions_after_evaluation",
+  "checkpoint_sha256": {
+    "config.json": "7cda8e36da793c55a86bfdb71e1038c890d7295453a8b4ec67930108cf8afcff",
+    "model.safetensors": "f445a928101daeb33a9d93bc306ba57abe92d56d8e0888bb965bb16bbda06a5d",
+    "tokenizer.json": "2687cc191964de4bb7f4a43b29e7398decc0661f77e860d9c69d77a1bf6c5fdf",
+    "tokenizer_config.json": "af27ea88e920a224c45e0f74f753167740d0591a6ed8a05d666d3dbe1a153345"
+  },
+  "test_predictions_sha256": "93f281df617d9c4f2ad75ba1763ee383c4a741fc86cf402e2e73b07774a182f7"
+}
