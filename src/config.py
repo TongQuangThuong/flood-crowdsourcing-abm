@@ -372,7 +372,10 @@ NON_REACTING_RATE: float = 0.10  # Warning hesitation assumption (may react when
 
 # Crowd event stream & dispatch parameters (Phase 2 & 3)
 CANDIDATE_REPORTS_PER_SCENARIO: int = 360  # Stratified synthetic report volume per flood & seed
-CROWD_BASE_DELAY_MIN_RANGE: tuple[int, int] = (6, 45)  # minutes from onset to receipt
+# At 05:00 the age of an existing incident is unknown. Spread initial urgent
+# observations over two hours (modelling assumption), then add the usual delay.
+INITIAL_URGENT_OBSERVATION_WINDOW_MIN: int = 120
+CROWD_BASE_DELAY_MIN_RANGE: tuple[int, int] = (6, 45)  # from reportability (initial incidents: observation)
 CROWD_DELAY_PROFILES_MIN: dict[str, tuple[int, int]] = {
     "fast": (3, 20),  # Sensitivity: faster reporting / lower congestion (min)
     "base": CROWD_BASE_DELAY_MIN_RANGE,  # Baseline reporting delay (6-45 min)
@@ -459,9 +462,17 @@ NON_RESIDENTIAL_AMENITIES: tuple[str, ...] = (
     "townhall",
     "university",
 )
-INCIDENT_HELP_SHELTER_DEPTH_M: float = 0.50  # m indoor flood depth (no safe upper refuge)
-INCIDENT_HELP_SHELTER_VULN_DEPTH_M: float = 0.30  # m indoor flood depth for vulnerable households
-INCIDENT_HELP_SHELTER_UPPER_ISOLATED_DEPTH_M: float = 1.00  # m deep floor flood + road cut w/ upper refuge
+INCIDENT_HELP_SHELTER_NO_REFUGE_OPEN_DEPTH_M: float = 0.50       # Normal HH, no usable upper refuge, road open
+INCIDENT_HELP_SHELTER_NO_REFUGE_CUT_DEPTH_M: float = 0.30        # Normal HH, no usable upper refuge, road cut
+INCIDENT_HELP_SHELTER_VULN_NO_REFUGE_OPEN_DEPTH_M: float = 0.30  # Vulnerable HH, no usable upper refuge, road open
+INCIDENT_HELP_SHELTER_VULN_NO_REFUGE_CUT_DEPTH_M: float = 0.15   # Vulnerable HH, no usable upper refuge, road cut
+INCIDENT_HELP_SHELTER_UPPER_CUT_DEPTH_M: float = 1.00            # Normal HH, upper refuge above water, road cut
+INCIDENT_HELP_SHELTER_VULN_UPPER_OPEN_DEPTH_M: float = 0.50      # Vulnerable HH, upper refuge above water, road open
+INCIDENT_HELP_SHELTER_VULN_UPPER_CUT_DEPTH_M: float = 0.30       # Vulnerable HH, upper refuge above water, road cut
+# Legacy aliases retained for backward compatibility
+INCIDENT_HELP_SHELTER_DEPTH_M: float = INCIDENT_HELP_SHELTER_NO_REFUGE_OPEN_DEPTH_M
+INCIDENT_HELP_SHELTER_VULN_DEPTH_M: float = INCIDENT_HELP_SHELTER_VULN_NO_REFUGE_OPEN_DEPTH_M
+INCIDENT_HELP_SHELTER_UPPER_ISOLATED_DEPTH_M: float = INCIDENT_HELP_SHELTER_UPPER_CUT_DEPTH_M
 INCIDENT_DELIVER_SUPPLY_DEPTH_M: float = 0.15  # m matches CONTENT_PREP_MAX_DEPTH_M
 VULNERABLE_NEIGHBOR_REPORT_RADIUS_M: float = 100.0  # m max distance for neighbor reporting on vulnerable HH
 HOTSPOT_DUPLICATE_SHARE: float = 0.25  # Target share of actionable reports that form multi-report hotspots
@@ -490,8 +501,172 @@ JRC_RESIDENTIAL_CONTENT_TO_STRUCT_RATIO: float = 0.50
 
 # Parker, Tapsell & McCarthy (2007), Table 3 reference: movable fraction of residential contents
 PARKER_MOVABLE_SHARE: float = 0.40  # 40% of total content value movable
-CONTENT_PREP_RATE_PER_MIN: float = 0.01  # +1 percentage point of content value per useful prep minute
-CONTENT_PREP_MAX_DEPTH_M: float = 0.15  # Stop packing once indoor floor depth exceeds 0.15 m
+CONTENT_PREP_RATE_PER_MIN: float = 0.008  # Trial assumption: 50 useful minutes to protect 40% unaided
+LOCAL_PACK_MAX_HH_SIZE: int = 2  # Proxy for limited manpower. Vulnerable households also qualify.
+CONTENT_PREP_MAX_DEPTH_M: float = 0.15  # Stop packing once indoor floor depth exceeds 0.15 m (modeling assumption)
+# On-site volunteer/responder packing bonus: +0.5 pp/min (total 0.013/min) during direct joint packing only.
+# Excludes verification time and misclassified switch surcharge; never changes PARKER_MOVABLE_SHARE (0.40).
+VOLUNTEER_PREP_RATE_BONUS_PER_MIN: float = 0.005
+
+# Economic valuation (Q4 2025 VND/m^2 on ground-floor asset_area_m2; Plan V2.1 Section 3.4 & Phase 3 confirmation)
+# - Ministry of Construction Decision 425/QD-BXD (30/03/2026, Table 2, 2025 construction cost column):
+#     Code 11120.02 (1-story masonry/RC roof): 5,710,000 VND/m^2
+#     Code 11120.03 (2-3 story RC frame, no basement): 7,536,000 VND/m^2
+#     Midpoint (avoids inferring floor-count mix from has_upper_refuge): 6,623,000 VND/m^2
+# - Ministry of Construction Decision 409/QD-BXD (Table 101): Region 3 factor (Hue) = 1.028
+# - JRC 2017 (Huizinga et al., EUR 28552 EN, DOI 10.2760/16510):
+#     Depreciated factor = 0.60, undamageable fraction = 0.40 -> 0.36 * construction_cost
+#     6,623,000 * 1.028 * 0.60 * (1 - 0.40) = 2,451,039.84 -> rounded 2,450,000 VND/m^2
+#     Table 3-26: content max damage = 50% of rounded structure = 1,225,000 VND/m^2 (separate, no double counting)
+ECONOMIC_PRICE_BASE_YEAR: str = "2025-Q4"
+BXD_425_ONE_STORY_VND_PER_M2: float = 5_710_000.0
+BXD_425_TWO_THREE_STORY_VND_PER_M2: float = 7_536_000.0
+BXD_425_MIDPOINT_VND_PER_M2: float = 6_623_000.0
+BXD_409_REGION3_FACTOR: float = 1.028
+JRC_DEPRECIATED_FACTOR: float = 0.60
+JRC_UNDAMAGEABLE_FRACTION: float = 0.40
+JRC_STRUCT_MAX_VND_PER_M2: float = 2_450_000.0
+JRC_CONTENT_MAX_VND_PER_M2: float = 1_225_000.0
+
+# Phase 3 operational movement, patrol, boat, and task-handling parameters (identical across TH1, TH2, Oracle)
+HOUSEHOLD_WALK_SPEED_DRY_MPS: float = 1.1             # m/s (~4.0 km/h), open road depth <= 0.15 m
+HOUSEHOLD_WALK_SPEED_SHALLOW_MPS: float = 0.6         # m/s (~2.2 km/h), open road depth in (0.15, 0.35] m
+HOUSEHOLD_VULNERABLE_SPEED_FACTOR: float = 0.7        # Applies to dry & shallow self-walking and escorted walking
+ROAD_SHALLOW_SPEED_DEPTH_M: float = 0.15              # m; open-road flood depth triggering vehicle slowdown
+VEHICLE_SHALLOW_SPEED_FACTOR: float = 0.5             # 50% speed reduction on open roads flooded > 0.15 m
+CONTRIBUTOR_SPEED_MPS: float = 3.5                    # m/s (~12.6 km/h), open roads only
+CONTRIBUTOR_PATROL_SPEED_MPS: float = 2.5             # m/s (~9.0 km/h) during patrolling
+OFFICIAL_ROAD_SPEED_MPS: float = 5.0                  # m/s (~18.0 km/h), open roads
+OFFICIAL_PATROL_SPEED_MPS: float = 3.5                # m/s (~12.6 km/h) during patrolling
+OFFICIAL_BOAT_WATER_SPEED_MPS: float = 2.5            # m/s (~9.0 km/h) on navigable flooded roads & river corridors
+BOAT_MIN_ROAD_FLOOD_DEPTH_M: float = 0.50             # m; surface roads require H >= pass_lvl + 0.15 m for boat transit
+BOAT_CAPACITY_HOUSEHOLDS: int = 1                     # 1 full household per trip (families stay together)
+PATROL_PERCEPTION_RADIUS_M: float = 100.0             # m along actually traversed road segments (no blind gaps)
+PATROL_VISIBLE_FLOOD_DEPTH_M: float = 0.15            # m; local visible inundation cue (never reads global road_disconn)
+# Official bulletin per-channel reach probability per issue (modeling assumption, deterministic CRN across TH1/TH2/Oracle)
+BULLETIN_REACH_PROB_BY_CHANNEL: dict[str, float] = {
+    "kttv_hue_s": 0.35,         # Weather/app push forecast (reaches ~35% of target subzone per bulletin)
+    "pctt_official": 0.35,      # Provincial/city flood command bulletin
+    "hue_s_loudspeaker": 0.45,  # Hue-S + ward loudspeaker broadcast
+    "local_authority": 0.40,    # Local ward notice
+    "market_management": 0.45,  # Market management notice to local zone
+}
+
+# On-site task handling durations (minutes; multiples of 6 min -> exact multiples of 3-min step even at 1.5x switch)
+TASK_DURATION_MIN: dict[str, float] = {
+    "help_shelter": 12.0,           # 4 steps (6 steps = 18 min when switched)
+    "deliver_supply": 12.0,         # 4 steps (6 steps = 18 min when switched)
+    "deliver_supply_urgent": 18.0,  # 6 steps (9 steps = 27 min when switched); Official-only tier 3 medical
+    "close_road": 6.0,              # 2 steps (3 steps = 9 min when switched)
+    "inform_alert": 6.0,            # 2 steps (3 steps = 9 min when switched)
+}
+
+# Standard Phase 3 simulation log schemas (Plan V2.1 Section 3.5)
+TIMESERIES_COLUMNS: list[str] = [
+    "cycle",
+    "minute",
+    "water_level_m",
+    "flooded_bld_pct",
+    "awareness_pct",
+    "sheltered_pct",
+    "safe_at_home_pct",
+    "safe_pct",
+    "pending_pct",
+    "stranded_danger_people",
+    "stranded_danger_pct",
+    "danger_person_minutes",
+    "vulnerable_rescued_pct",
+    "services_created",
+    "services_completed",
+    "avg_response_min",
+    "false_alarm_trips",
+    "misclassified_handled",
+    "struct_damage_bvnd",
+    "movable_damage_bvnd",
+    "movable_saved_bvnd",
+    "total_econ_damage_bvnd",
+]
+
+MISSIONS_COLUMNS: list[str] = [
+    "mission_id",
+    "report_ids",
+    "target_id",
+    "target_type",
+    "subzone",
+    "source",
+    "requested_service",
+    "triage_tier",
+    "confidence",
+    "assigned_team_id",
+    "assigned_team_type",
+    "created_min",
+    "received_min",
+    "dispatched_min",
+    "arrived_min",
+    "completed_min",
+    "status",
+    "site_action",
+    "served_service",
+    "served_incident_id",
+    "dedup_count",
+    "first_arrival_team_id",
+    "first_arrival_site",
+    "last_arrived_min",
+    "first_road_end",
+    "last_observed_min",
+    "confirmed_by",
+]
+
+ZONE_SUMMARY_COLUMNS: list[str] = [
+    "subzone",
+    "households",
+    "people",
+    "sheltered_people",
+    "safe_at_home_people",
+    "pending_people",
+    "stranded_danger_people",
+    "danger_person_minutes",
+    "incidents_help_shelter",
+    "incidents_deliver_supply",
+    "incidents_close_road",
+    "incidents_inform_alert",
+    "detected_incidents",
+    "reached_incidents",
+    "completed_incidents",
+    "vulnerable_hh_total",
+    "vulnerable_hh_needed",
+    "vulnerable_hh_detected",
+    "vulnerable_hh_reached",
+    "vulnerable_hh_rescued",
+    "critical_roads_cut",
+    "critical_roads_detected",
+    "critical_roads_reached",
+    "struct_damage_bvnd",
+    "movable_damage_bvnd",
+    "movable_saved_bvnd",
+    "total_econ_damage_bvnd",
+    "initial_struct_damage_bvnd",
+    "initial_movable_damage_bvnd",
+    "window_struct_damage_bvnd",
+    "window_movable_damage_bvnd",
+]
+
+# One row per potential incident. Execution timestamps are nullable, including
+# activation (the household may already have reached a safe location).
+INCIDENT_LOG_COLUMNS: list[str] = [
+    "incident_id", "target_id", "subzone", "service_type", "true_priority",
+    "onset_minute", "activated_min", "detected_min", "detection_source",
+    "reached_min", "resolved_min", "assisted_packing_min",
+]
+
+HOUSEHOLD_LOG_COLUMNS: list[str] = [
+    "household_id", "household_size", "subzone", "initial_status", "initial_upper",
+    "first_aware_min", "first_warned_min", "packing_min", "assisted_packing_min",
+    "saved_content_ratio", "final_status", "danger_person_minutes", "recovered_routes",
+    "final_upper", "away_from_home",
+    "reacted_min", "first_packing_min", "local_help_source", "local_alert_mission", "local_team_id",
+    "local_dispatch_min", "local_arrival_min", "local_end_min", "local_assisted_min",
+]
 
 # Event stream & bulletin column contracts
 OFFICIAL_BULLETIN_COLUMNS: list[str] = [
@@ -576,6 +751,7 @@ EVENT_AUDIT_COLUMNS: list[str] = [
     "report_source",
     "pre_existing",
     "onset_minute",
+    "reportable_minute",
     "observed_minute",
     "received_minute",
     "in_window",

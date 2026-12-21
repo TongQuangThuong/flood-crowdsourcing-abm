@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import geopandas as gpd
@@ -83,6 +84,7 @@ from src.config import (
     HOUSEHOLD_SIZE_COUNTS_1000,
     ID_TO_LABEL,
     INCIDENT_COLUMNS,
+    INITIAL_URGENT_OBSERVATION_WINDOW_MIN,
     KIM_LONG_KNOTS,
     LABEL_NAMES,
     LABEL_TO_ID,
@@ -132,6 +134,7 @@ from src.config import (
     VN_ZEROSHOT_PER_CLASS,
     VN_ZEROSHOT_PREDS_PATH,
     VN_ZEROSHOT_RESULTS_PATH,
+    VULNERABLE_NEIGHBOR_REPORT_RADIUS_M,
     VN_ZEROSHOT_TOTAL,
     compute_ml_triage_priority,
     scenario_name,
@@ -1032,6 +1035,119 @@ def test_incidents_receding_water_and_offset_delay_invariants() -> None:
     assert (ab.loc[non_dup, "received_minute"] <= as_.loc[non_dup, "received_minute"]).all()
 
 
+def test_sos_report_clock_starts_when_refuge_is_lost() -> None:
+    # The physical need exists from minute 0. A neighbour reporting a vulnerable
+    # household still follows the original clock, as does a home without refuge.
+    incidents = pd.DataFrame([
+        dict(incident_id=f"I{j}", target_id=f"H{j}", service_type="help_shelter",
+             true_priority=3, onset_minute=0, end_minute=90, pre_existing=1)
+        for j in range(3)
+    ])
+    plan = [
+        dict(report_id=f"R{j}", source_msg_id=j, bound_target_id=f"H{j}",
+             bound_target_type="household", bound_target_x=0., bound_target_y=0., bound_subzone="z",
+             true_label="help_shelter", pred_label="help_shelter", true_priority=3, pred_priority=3,
+             report_source="neighbor_for_vulnerable" if j == 2 else "self_or_witness",
+             confidence=0.7, is_actionable_true=True, is_duplicate=0, u_delay=0., u_pre_obs=0.,
+             u_obs_frac=0.5, sos_refuge_floor=3.2 if j == 0 else None)
+        for j in range(3)
+    ]
+    stages = np.full(91, 3.1)
+    stages[30:33] = 3.2
+    ml, oracle, audit = materialize_event_streams(plan, incidents, "base", stages=stages)
+    assert audit.onset_minute.tolist() == [0, 0, 0]
+    assert audit.reportable_minute.tolist() == [30, 0, 0]
+    # Water recedes after minute 32. A message already sent still arrives.
+    assert audit.observed_minute.tolist() == [32, 0, 0]
+    assert audit.received_minute.tolist() == [36, 6, 6]
+    assert set(ml.report_id) == set(oracle.report_id) == {"R0", "R1", "R2"}
+    ml, oracle, audit = materialize_event_streams(plan, incidents, "base", stages=stages - 0.3)
+    assert set(ml.report_id) == set(oracle.report_id) == {"R1", "R2"}
+    assert audit.loc[0, "outcome_ml"] == "no_sos_window_at_offset"
+    assert audit.loc[0, "observed_minute"] == -1
+
+
+def test_initial_clock_uses_reference_urgency_and_respects_end_minute() -> None:
+    # A false negative still has a physical observation. Predicting an emergency
+    # for an ordinary request cannot accelerate its clock.
+    incidents = []
+    plan = []
+    for j, (tier, end) in enumerate([(3, 900), (3, 30), (2, 900)]):
+        incidents.append(dict(
+            incident_id=f"I{j}", target_id=f"H{j}", service_type="deliver_supply",
+            true_priority=tier, onset_minute=0, end_minute=end, pre_existing=1,
+        ))
+        plan.append(dict(
+            report_id=f"R{j}", source_msg_id=j, bound_target_id=f"H{j}",
+            bound_target_type="household", bound_target_x=0., bound_target_y=0., bound_subzone="z",
+            true_label="deliver_supply", pred_label="irrelevant" if j == 0 else "deliver_supply",
+            true_priority=tier, pred_priority=0 if j == 0 else 3, report_source="self_or_witness",
+            confidence=0.7, is_actionable_true=True, is_duplicate=0, u_delay=0., u_pre_obs=0.5,
+            u_obs_frac=0.5, sos_refuge_floor=None,
+        ))
+    ml, oracle, audit = materialize_event_streams(plan, pd.DataFrame(incidents), "base", stages=np.ones(901))
+    assert audit.observed_minute.tolist() == [60, 15, round(660 * 0.5 ** 1.8)]
+    assert (audit.received_minute - audit.observed_minute).eq(6).all()
+    assert "R0" in set(oracle.report_id) - set(ml.report_id)
+
+
+def test_neighbour_uses_the_same_weight_and_clocks_are_independent() -> None:
+    ctx = load_hue_gis_context()
+    hh = generate_households(42, ctx)
+    incidents = generate_incidents("oct2025", 0., hh, ctx, sim_seed=42)
+    original = build_candidate_report_plan("oct2025", 42, hh, incidents, ctx)
+    # Mark a selected household without upper refuge as vulnerable, leaving the
+    # physical incidents unchanged. Make a witness available at the same site.
+    ordinary = set(hh.loc[hh.vulnerable.eq(0) & hh.has_upper_refuge.eq(0), "household_id"])
+    target = next(r["bound_target_id"] for r in original if r["true_label"] == "help_shelter"
+                  and r["bound_target_id"] in ordinary)
+    here = hh.household_id.eq(target)
+    hh.loc[here, "vulnerable"] = 1
+    incidents.loc[incidents.target_id.eq(target), "vulnerable_target"] = 1
+    xy = ["home_x", "home_y"]
+    witness = hh[hh.vulnerable.eq(0)].index[0]
+    hh.loc[here, xy] = hh.loc[witness, xy].to_numpy()
+    witnessed = build_candidate_report_plan("oct2025", 42, hh, incidents, ctx)
+    assert [r["bound_target_id"] for r in witnessed] == [r["bound_target_id"] for r in original]
+    assert all(r["report_source"] == "neighbor_for_vulnerable" for r in witnessed
+               if r["bound_target_id"] == target and r["is_actionable_true"])
+
+    hh.loc[here, xy] = [0., 0.]
+    isolated = build_candidate_report_plan("oct2025", 42, hh, incidents, ctx)
+    assert all(r["bound_target_id"] != target for r in isolated if r["is_actionable_true"])
+    for a, b in zip(witnessed, isolated, strict=True):
+        for key in ("report_id", "source_msg_id", "u_delay", "u_obs_frac", "u_dup_gap"):
+            assert a[key] == b[key]
+        if not a["is_duplicate"]:  # Duplicates inherit the selected parent's clock.
+            assert a["u_pre_obs"] == b["u_pre_obs"]
+        if a["true_label"] in ("irrelevant", "close_road"):
+            assert a["bound_target_id"] == b["bound_target_id"]
+
+
+def test_noise_locations_do_not_depend_on_predictions() -> None:
+    ctx = load_hue_gis_context()
+    households = generate_households(42, ctx)
+    base = generate_incidents("oct2025", 0., households, ctx, sim_seed=42)
+
+    def locations(label: str) -> dict:
+        preds = ctx.best_preds_df.copy()
+        preds.loc[preds.true_label.eq("irrelevant"), "pred_label"] = label
+        plan = build_candidate_report_plan("oct2025", 42, households, base, replace(ctx, best_preds_df=preds))
+        return {
+            r["report_id"]: (r["bound_target_id"], r["bound_target_x"], r["bound_target_y"])
+            for r in plan if r["true_label"] == "irrelevant"
+        }
+
+    locations_by_id = locations("irrelevant")
+    assert locations_by_id == locations("close_road") == locations("help_shelter")
+    assert {loc[0].split("_")[0] for loc in locations_by_id.values()} == {"HH", "RD"}
+    # Neither an affected nor an unaffected address is ruled out in advance.
+    potential = set(base.loc[base.service_type.eq("help_shelter"), "target_id"])
+    homes = {t for t, _, _ in locations_by_id.values() if t.startswith("HH_")}
+    assert homes & potential
+    assert homes - potential
+
+
 def test_rebuild_candidate_plan_and_offsets_in_memory() -> None:
     ctx = load_hue_gis_context()
     train = pd.read_csv(TRAIN_PATH)
@@ -1051,7 +1167,9 @@ def test_rebuild_candidate_plan_and_offsets_in_memory() -> None:
         actual = base if offset == 0 else generate_incidents(flood, offset, households, ctx, sim_seed=seed)
         shared = base.merge(actual, on=["target_id", "service_type"], validate="one_to_one")
         assert shared["true_priority_x"].equals(shared["true_priority_y"])
-        ml, oracle, audit = materialize_event_streams(plan, actual, "base")
+        ml, oracle, audit = materialize_event_streams(
+            plan, actual, "base", stages=ctx.flood_curves[flood] + offset
+        )
         scenario = scenario_name(flood, seed, offset, "base")
         bundle = GAMA_INPUTS_DIR / scenario
         for frame, path in (
@@ -1156,11 +1274,20 @@ def test_crowd_streams_causality_oracle_dedup_and_gama_sync() -> None:
         d_min, d_max = CROWD_DELAY_PROFILES_MIN[spec["delay_profile"]]
         matched = audit[audit["incident_id"].fillna("") != ""]
         reference = inc.set_index("incident_id").loc[matched["incident_id"]]
+        assert reference["onset_minute"].tolist() == matched["onset_minute"].tolist()
+        assert reference["pre_existing"].tolist() == matched["pre_existing"].tolist()
         assert reference["true_priority"].tolist() == matched["true_priority"].tolist()
         assert reference["service_type"].tolist() == matched["true_label"].tolist()
         assert reference["target_id"].tolist() == matched["target_id"].tolist()
         assert (matched["observed_minute"].to_numpy() <= reference["end_minute"].to_numpy()).all()
         primaries = matched[matched["is_duplicate"] == 0]
+        initial = primaries[primaries.reportable_minute.eq(0)]
+        urgent = initial[initial.true_priority.eq(3)]
+        assert urgent.observed_minute.between(0, INITIAL_URGENT_OBSERVATION_WINDOW_MIN).all()
+        assert (initial.received_minute - initial.observed_minute).between(d_min, d_max).all()
+        if spec["flood"] == "nov2023" and spec["delay_profile"] == "base":
+            assert urgent.received_minute.gt(d_max).any()
+            assert ((urgent.received_minute - 1) // 15).nunique() >= 3
         assert primaries["incident_id"].is_unique
         assert set(primaries["incident_id"]) == set(matched["incident_id"])
         critical = set(inc.loc[inc["is_critical_road"] == 1, "incident_id"])
@@ -1171,9 +1298,32 @@ def test_crowd_streams_causality_oracle_dedup_and_gama_sync() -> None:
         assert (matched["onset_minute"] <= matched["observed_minute"]).all()
         assert (matched["observed_minute"] <= matched["received_minute"]).all()
 
-        in_win_prim = matched[(matched["pre_existing"] == 0) & (matched["is_duplicate"] == 0)]
+        assert (matched["onset_minute"] <= matched["reportable_minute"]).all()
+        assert (matched["reportable_minute"] <= matched["observed_minute"]).all()
+        # All services keep their original clock except ordinary SOS at a home
+        # with an upper floor. Check against the scenario curve, including offsets.
+        sos = matched[matched.true_label.eq("help_shelter")].merge(
+            hh, left_on="target_id", right_on="household_id", validate="many_to_one",
+        )
+        upper = sos[sos.vulnerable.eq(0) & sos.has_upper_refuge.eq(1)]
+        others = matched[~matched.report_id.isin(upper.report_id)]
+        assert others.onset_minute.equals(others.reportable_minute)
+        if not upper.empty:
+            curve = pd.read_csv(GAMA_INCLUDES_DIR / f"flood_curve_{spec['flood']}.csv")
+            stage = curve.water_level_m.to_numpy() + spec["offset_m"]
+            for row in upper.itertuples():
+                assert stage[row.observed_minute] >= row.refuge_floor_elev_m
+                assert stage[row.reportable_minute] >= row.refuge_floor_elev_m
+                assert (stage[row.onset_minute:row.reportable_minute] < row.refuge_floor_elev_m).all()
+        noise = audit[audit.true_label.eq("irrelevant")]
+        assert noise.incident_id.isna().all()
+        assert noise.reportable_minute.eq(-1).all()
+        assert set(noise.report_id).isdisjoint(or_aud.index)
+        if spec["offset_m"] == 0:
+            assert len(sos[~sos.is_duplicate.astype(bool)]) == 37
+        in_win_prim = matched[(matched["reportable_minute"] > 0) & (matched["is_duplicate"] == 0)]
         if not in_win_prim.empty:
-            delays = in_win_prim["received_minute"] - in_win_prim["onset_minute"]
+            delays = in_win_prim["received_minute"] - in_win_prim["reportable_minute"]
             assert (delays >= d_min).all() and (delays <= d_max).all()
 
         # Vulnerable households NEVER self-report
@@ -1181,6 +1331,10 @@ def test_crowd_streams_causality_oracle_dedup_and_gama_sync() -> None:
         vuln_reports = matched[matched["target_id"].isin(vuln_ids)]
         if not vuln_reports.empty:
             assert (vuln_reports["report_source"] == "neighbor_for_vulnerable").all()
+            witnesses = hh[hh.vulnerable.eq(0)]
+            for home in hh[hh.household_id.isin(vuln_reports.target_id)].itertuples():
+                distances = np.hypot(witnesses.home_x - home.home_x, witnesses.home_y - home.home_y)
+                assert distances.min() <= VULNERABLE_NEIGHBOR_REPORT_RADIUS_M
 
         # Unreported incidents & offline-preserved hotspot duplicates both exist
         reported_inc = set(matched["incident_id"])
