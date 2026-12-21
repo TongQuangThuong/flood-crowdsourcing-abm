@@ -59,6 +59,7 @@ from src.config import (
     CROWD_DEDUP_RADIUS_M,
     CROWD_DEDUP_WINDOW_MIN,
     CROWD_DELAY_PROFILES_MIN,
+    INITIAL_URGENT_OBSERVATION_WINDOW_MIN,
     CROWD_EVENT_COLUMNS,
     DUPLICATE_REPORT_GAP_MIN_RANGE,
     EVENT_AUDIT_COLUMNS,
@@ -76,9 +77,13 @@ from src.config import (
     HOUSEHOLD_SIZE_COUNTS_1000,
     INCIDENT_COLUMNS,
     INCIDENT_DELIVER_SUPPLY_DEPTH_M,
-    INCIDENT_HELP_SHELTER_DEPTH_M,
-    INCIDENT_HELP_SHELTER_UPPER_ISOLATED_DEPTH_M,
-    INCIDENT_HELP_SHELTER_VULN_DEPTH_M,
+    INCIDENT_HELP_SHELTER_NO_REFUGE_CUT_DEPTH_M,
+    INCIDENT_HELP_SHELTER_NO_REFUGE_OPEN_DEPTH_M,
+    INCIDENT_HELP_SHELTER_UPPER_CUT_DEPTH_M,
+    INCIDENT_HELP_SHELTER_VULN_NO_REFUGE_CUT_DEPTH_M,
+    INCIDENT_HELP_SHELTER_VULN_NO_REFUGE_OPEN_DEPTH_M,
+    INCIDENT_HELP_SHELTER_VULN_UPPER_CUT_DEPTH_M,
+    INCIDENT_HELP_SHELTER_VULN_UPPER_OPEN_DEPTH_M,
     LABEL_NAMES,
     NB_HOUSEHOLDS,
     NB_SIMULATED_PEOPLE,
@@ -460,14 +465,31 @@ def generate_incidents(
     road_disconn = (H > 0.0) & (H >= hh_disc)
     upper_safe = hh_has_ref & (H < hh_ref_elev)
 
-    # Physical hazard masks per service type
-    help_shelter_mask = np.where(
-        hh_vuln,
-        cell_wet & (((depth >= INCIDENT_HELP_SHELTER_VULN_DEPTH_M) & (~upper_safe | road_disconn)) | (depth >= INCIDENT_HELP_SHELTER_DEPTH_M)),
+    # Physical hazard masks per service type (Phase 3 monotonic 2x2 table)
+    # Rows: upper_safe (False vs True) x road_disconn (False vs True) x vulnerable (False vs True)
+    help_shelter_mask = cell_wet & np.where(
+        ~upper_safe,
         np.where(
-            ~upper_safe,
-            cell_wet & ((depth >= INCIDENT_HELP_SHELTER_DEPTH_M) | ((depth > 0.0) & road_disconn)),
-            cell_wet & (depth >= INCIDENT_HELP_SHELTER_UPPER_ISOLATED_DEPTH_M) & road_disconn,
+            ~road_disconn,
+            depth >= np.where(
+                hh_vuln,
+                INCIDENT_HELP_SHELTER_VULN_NO_REFUGE_OPEN_DEPTH_M,
+                INCIDENT_HELP_SHELTER_NO_REFUGE_OPEN_DEPTH_M,
+            ),
+            depth >= np.where(
+                hh_vuln,
+                INCIDENT_HELP_SHELTER_VULN_NO_REFUGE_CUT_DEPTH_M,
+                INCIDENT_HELP_SHELTER_NO_REFUGE_CUT_DEPTH_M,
+            ),
+        ),
+        np.where(
+            ~road_disconn,
+            hh_vuln & (depth >= INCIDENT_HELP_SHELTER_VULN_UPPER_OPEN_DEPTH_M),
+            depth >= np.where(
+                hh_vuln,
+                INCIDENT_HELP_SHELTER_VULN_UPPER_CUT_DEPTH_M,
+                INCIDENT_HELP_SHELTER_UPPER_CUT_DEPTH_M,
+            ),
         ),
     )
     deliver_supply_mask = (depth >= INCIDENT_DELIVER_SUPPLY_DEPTH_M) | road_disconn
@@ -580,6 +602,48 @@ def _find_vulnerable_with_neighbors(households_df: pd.DataFrame) -> set[str]:
     return {v_ids[idx] for idx in has_nb_indices}
 
 
+def _report_window(
+    inc: Any, stages: np.ndarray, refuge_floor: float | None,
+) -> tuple[int, int] | None:
+    """Intersect an ordinary household's SOS opportunity with loss of refuge.
+
+    A potential incident may start while the household can still shelter upstairs.
+    The two design floods have one crest. Take only the first continuous window
+    even if a later curve has several crests. GAMA still checks the live need.
+    """
+    start, end = int(inc.onset_minute), int(inc.end_minute)
+    if refuge_floor is None:
+        return start, end
+    lost = stages[start:end + 1] >= refuge_floor
+    if not lost.any():
+        return None
+    first = int(lost.argmax())
+    restored = np.flatnonzero(~lost[first:])
+    if restored.size:
+        end = start + first + int(restored[0]) - 1
+    return start + first, end
+
+
+def _assign_sos_households(
+    targets: np.ndarray, weights: np.ndarray, has_window: np.ndarray, eligible: np.ndarray,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Replace invalid SOS locations from the same tier, including neighbour reports."""
+    missing = ~has_window[targets]
+    if not missing.any():
+        return targets
+    available = np.zeros_like(has_window)
+    available[eligible] = has_window[eligible]
+    available[targets] = False
+    pool = np.flatnonzero(available)
+    count = int(missing.sum())
+    if len(pool) < count:
+        raise ValueError("Not enough distinct households for the primary SOS opportunities")
+    chosen = targets.copy()
+    chosen[missing] = rng.choice(pool, size=count, replace=False, p=weights[pool] / weights[pool].sum())
+    return chosen
+
+
 def build_candidate_report_plan(
     flood: str,
     sim_seed: int,
@@ -606,6 +670,12 @@ def build_candidate_report_plan(
         sampled_by_class[lbl] = sub.iloc[pick_idx].reset_index(drop=True)
 
     vuln_with_nb = _find_vulnerable_with_neighbors(households_df)
+    # Separate re-draws and noise geography from the primary sampling stream.
+    sos_rng = np.random.default_rng([int(sim_seed), _stable_flood_hash(flood), 202605])
+    noise_rng = np.random.default_rng([int(sim_seed), _stable_flood_hash(flood), 202606])
+    ordinary_upper = households_df.loc[
+        (households_df["vulnerable"] == 0) & (households_df["has_upper_refuge"] == 1)
+    ].set_index("household_id")["refuge_floor_elev_m"].to_dict()
     plan: list[dict[str, Any]] = []
     # IDs can break ties in GAMA. Keep them independent of label, prediction and arrival.
     id_rng = np.random.default_rng([int(sim_seed), _stable_flood_hash(flood), 202604])
@@ -628,6 +698,7 @@ def build_candidate_report_plan(
 
         # Offline spatial sampling only. Agents never receive the future peak depth.
         weights = np.zeros(len(svc_inc), dtype=np.float64)
+        has_window = np.ones(len(svc_inc), dtype=bool)
         report_sources: list[str] = []
         for idx, inc in enumerate(svc_inc.itertuples()):
             if svc == "close_road":
@@ -638,16 +709,21 @@ def build_candidate_report_plan(
                 src_tag = "witness_road"
             else:
                 is_vuln = int(inc.vulnerable_target) == 1
+                # A nearby witness enables reporting, without a second location
+                # penalty or any guaranteed slot for a vulnerable household.
+                w = subzone_boost.get(str(inc.subzone), 1.0) * (1.0 + float(inc.peak_depth_m))
                 if is_vuln:
                     if str(inc.target_id) in vuln_with_nb:
-                        w = 0.35 * (1.0 + float(inc.peak_depth_m))
                         src_tag = "neighbor_for_vulnerable"
                     else:
                         w = 0.0
                         src_tag = "unreportable_isolated_vuln"
                 else:
-                    w = subzone_boost.get(str(inc.subzone), 1.0) * (1.0 + float(inc.peak_depth_m))
                     src_tag = "self_or_witness"
+                    if svc == "help_shelter":
+                        has_window[idx] = _report_window(
+                            inc, ctx.flood_curves[flood], ordinary_upper.get(inc.target_id)
+                        ) is not None
             weights[idx] = w
             report_sources.append(src_tag)
 
@@ -662,8 +738,16 @@ def build_candidate_report_plan(
                 raise ValueError(f"No eligible {svc} incident of tier {tier} in {flood}, seed {sim_seed}")
             n_primary = min(len(eligible), max(1, primary_counts[tier]))
             probs = weights[eligible] / weights[eligible].sum()
-            # No overwrite or forced inclusion of the last critical road.
-            targets = rng_crowd.choice(eligible, size=n_primary, replace=False, p=probs)
+            # Weighted draws without replacement consume a variable number of
+            # random values. Keep them independent of clocks, noise and other tiers.
+            location_rng = np.random.default_rng(
+                [int(sim_seed), _stable_flood_hash(flood), 202607, LABEL_NAMES.index(svc), int(tier)]
+            )
+            targets = location_rng.choice(eligible, size=n_primary, replace=False, p=probs)
+            if svc == "help_shelter":
+                targets = _assign_sos_households(
+                    targets, weights, has_window, eligible, sos_rng
+                )
             dup_probs = weights[targets] / weights[targets].sum()
             parents = rng_crowd.choice(
                 n_primary, size=len(messages) - n_primary, replace=True, p=dup_probs
@@ -692,6 +776,7 @@ def build_candidate_report_plan(
                     "bound_target_x": float(incident.target_x),
                     "bound_target_y": float(incident.target_y),
                     "report_source": report_sources[inc_i],
+                    "sos_refuge_floor": ordinary_upper.get(incident.target_id) if svc == "help_shelter" else None,
                     "u_delay": float(rng_crowd.random()),
                     "u_obs_frac": float(rng_crowd.uniform(0.25, 0.70)),
                     "u_pre_obs": parent["u_pre_obs"] if parent else float(rng_crowd.random()),
@@ -704,46 +789,23 @@ def build_candidate_report_plan(
     # --- Irrelevant class: spread across time, NEVER bound to a real incident ---
     irr_df = sampled_by_class["irrelevant"]
 
-    # Pre-index dry/unaffected households and roads for false-positive locations
-    active_by_svc: dict[str, set[str]] = {
-        svc: set(base_incidents_df.loc[base_incidents_df["service_type"] == svc, "target_id"].tolist())
-        for svc in SERVICE_LABELS
-    }
-    dry_hh_by_svc: dict[str, pd.DataFrame] = {}
-    for svc in ("help_shelter", "deliver_supply", "inform_alert"):
-        dry_sub = households_df[~households_df["household_id"].isin(active_by_svc[svc])]
-        if dry_sub.empty:
-            dry_sub = households_df.sort_values("home_elev_m", ascending=False).head(100)
-        dry_hh_by_svc[svc] = dry_sub.reset_index(drop=True)
-
-    dry_roads = ctx.roads_gdf[
-        ~ctx.roads_gdf["road_id"].apply(lambda rid: f"RD_{int(rid):04d}" in active_by_svc["close_road"])
-    ].reset_index(drop=True)
-    if dry_roads.empty:
-        dry_roads = ctx.roads_gdf.sort_values("pass_lvl", ascending=False).head(100).reset_index(drop=True)
-
-    all_hh = households_df.reset_index(drop=True)
+    # Geography for ALL noise, including filtered messages. Use the scenario's
+    # reference share of road messages as a proxy, then draw uniformly within
+    # that location type. No prediction, flood history or eventual service.
+    road_share = quotas["close_road"] / sum(quotas[svc] for svc in SERVICE_LABELS)
     for c_row in irr_df.itertuples():
-        pred_lbl = str(c_row.pred_label)
         u_time = float(rng_crowd.random())
         u_delay = float(rng_crowd.random())
 
-        if pred_lbl == "close_road":
-            r_pick = dry_roads.iloc[int(rng_crowd.integers(0, len(dry_roads)))]
+        if noise_rng.random() < road_share:
+            r_pick = ctx.roads_gdf.iloc[int(rng_crowd.integers(len(ctx.roads_gdf)))]
             rid = int(r_pick["road_id"])
             tx, ty = ctx.road_midpoints[rid]
             t_id = f"RD_{rid:04d}"
             t_type = "road"
             t_sz = str(r_pick["subzone"])
-        elif pred_lbl in dry_hh_by_svc:
-            pool = dry_hh_by_svc[pred_lbl]
-            h_pick = pool.iloc[int(rng_crowd.integers(0, len(pool)))]
-            t_id = str(h_pick["household_id"])
-            t_type = "household"
-            t_sz = str(h_pick["subzone"])
-            tx, ty = float(h_pick["home_x"]), float(h_pick["home_y"])
         else:
-            h_pick = all_hh.iloc[int(rng_crowd.integers(0, len(all_hh)))]
+            h_pick = households_df.iloc[int(rng_crowd.integers(len(households_df)))]
             t_id = str(h_pick["household_id"])
             t_type = "household"
             t_sz = str(h_pick["subzone"])
@@ -755,7 +817,7 @@ def build_candidate_report_plan(
                 "source_msg_id": int(c_row.id),
                 "true_label": "irrelevant",
                 "true_priority": 0,
-                "pred_label": pred_lbl,
+                "pred_label": str(c_row.pred_label),
                 "pred_priority": int(c_row.pred_priority),
                 "confidence": float(c_row.confidence),
                 "is_actionable_true": False,
@@ -787,6 +849,8 @@ def materialize_event_streams(
     plan: list[dict[str, Any]],
     incidents_df: pd.DataFrame,
     delay_profile: str,
+    *,
+    stages: np.ndarray,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Resolve candidate plan against actual scenario incidents and delay profile."""
     d_min, d_max = CROWD_DELAY_PROFILES_MIN[delay_profile]
@@ -817,8 +881,11 @@ def materialize_event_streams(
 
         if entry["is_actionable_true"]:
             inc = inc_lookup.get((t_id, true_lbl))
-            if inc is None:
-                # Incident did not occur under this datum offset -> emit NO true report!
+            window = None if inc is None else _report_window(inc, stages, entry["sos_refuge_floor"])
+            if window is None:
+                # Keep the same address across offsets. Losing the reporting
+                # opportunity does not remove the underlying physical incident.
+                reason = "no_incident_at_offset" if inc is None else "no_sos_window_at_offset"
                 audit_rows.append(
                     {
                         "report_id": rep_id,
@@ -831,8 +898,9 @@ def materialize_event_streams(
                         "target_y": ty,
                         "is_duplicate": entry["is_duplicate"],
                         "report_source": entry["report_source"],
-                        "pre_existing": 0,
-                        "onset_minute": -1,
+                        "pre_existing": 0 if inc is None else int(inc.pre_existing),
+                        "onset_minute": -1 if inc is None else int(inc.onset_minute),
+                        "reportable_minute": -1,
                         "observed_minute": -1,
                         "received_minute": -1,
                         "in_window": 0,
@@ -843,28 +911,32 @@ def materialize_event_streams(
                         "confidence": entry["confidence"],
                         "in_ml_stream": 0,
                         "in_oracle_stream": 0,
-                        "outcome_ml": "no_incident_at_offset",
-                        "filter_reason_ml": "no_incident_at_offset",
-                        "filter_reason_oracle": "no_incident_at_offset",
+                        "outcome_ml": reason,
+                        "filter_reason_ml": reason,
+                        "filter_reason_oracle": reason,
                     }
                 )
                 continue
 
             if int(inc.true_priority) != entry["true_priority"]:
                 raise ValueError(f"Reference priority mismatch for {rep_id} and {inc.incident_id}")
-            onset = int(inc.onset_minute)
-            end_m = int(inc.end_minute)
-            pre_ex = int(inc.pre_existing)
+            onset, end_m = window
 
             if entry["is_duplicate"] == 0:
-                if pre_ex == 0:
+                if onset > 0:
                     obs_lag = int(round(entry["u_obs_frac"] * total_delay))
                     obs_lag = min(obs_lag, max(0, total_delay - 1))
                     obs_min = min(end_m, onset + obs_lag)
                     rx_min = max(obs_min + 1, onset + total_delay)
                 else:
-                    max_obs = min(end_m, 660)
-                    obs_min = int(round((entry["u_pre_obs"] ** 1.8) * max_obs))
+                    # Use the reference priority before the ML/Oracle split. A
+                    # window opening later (e.g. loss of refuge) uses onset above.
+                    if int(inc.true_priority) == 3:
+                        max_obs = min(end_m, INITIAL_URGENT_OBSERVATION_WINDOW_MIN)
+                        obs_min = int(round(entry["u_pre_obs"] * max_obs))
+                    else:
+                        max_obs = min(end_m, 660)
+                        obs_min = int(round((entry["u_pre_obs"] ** 1.8) * max_obs))
                     rx_min = obs_min + total_delay
                 primary_times[rep_id] = (obs_min, rx_min)
             else:
@@ -935,8 +1007,9 @@ def materialize_event_streams(
                     "target_y": ty,
                     "is_duplicate": entry["is_duplicate"],
                     "report_source": entry["report_source"],
-                    "pre_existing": pre_ex,
-                    "onset_minute": onset,
+                    "pre_existing": int(inc.pre_existing),
+                    "onset_minute": int(inc.onset_minute),
+                    "reportable_minute": onset,
                     "observed_minute": int(obs_min),
                     "received_minute": int(rx_min),
                     "in_window": in_win,
@@ -995,6 +1068,7 @@ def materialize_event_streams(
                     "report_source": "social_noise",
                     "pre_existing": 0,
                     "onset_minute": -1,
+                    "reportable_minute": -1,
                     "observed_minute": int(obs_min),
                     "received_minute": int(rx_min),
                     "in_window": in_win,
@@ -1167,7 +1241,9 @@ def generate_all_scenarios(
             inc_cache[(flood, seed, offset_m)] = generate_incidents(flood, offset_m, hh_df, ctx, sim_seed=seed)
         inc_df = inc_cache[(flood, seed, offset_m)]
 
-        ml_df, oracle_df, audit_df = materialize_event_streams(plan, inc_df, delay_profile)
+        ml_df, oracle_df, audit_df = materialize_event_streams(
+            plan, inc_df, delay_profile, stages=ctx.flood_curves[flood] + offset_m
+        )
 
         # Write to data/gama_inputs/<scenario>/ and byte-for-byte sync to gama_project/includes/<scenario>/
         out_dir = GAMA_INPUTS_DIR / scen_id
@@ -1242,6 +1318,7 @@ def generate_all_scenarios(
             "ml_false_alarm_fp": int((audit_df["outcome_ml"] == "false_alarm_fp").sum()),
             "ml_filtered_tn": int((audit_df["outcome_ml"] == "filtered_tn").sum()),
             "dropped_no_incident_offset": int((audit_df["outcome_ml"] == "no_incident_at_offset").sum()),
+            "dropped_no_sos_window_offset": int((audit_df["outcome_ml"] == "no_sos_window_at_offset").sum()),
             "duplicate_reports_in_audit": int((audit_df["is_duplicate"] == 1).sum()),
             "online_dedup_preview_merges": int(online_dedup_merges),
             "after_window_ml": int((ml_df["received_minute"] > SIM_TOTAL_MINUTES).sum()),
