@@ -50,7 +50,7 @@ global {
 	map<string, mission> confirmed_service <- [];
 	map<string, int> patrol_coverage <- [];
 
-	// Bo sinh so gia ngau nhien tat dinh, khong tran 32-bit, tach biet hoan toan giua cac luong
+	// Công thức gốc của Pha 3. Cùng seed và khóa cho cùng số rút, các lần rút có thể tương quan.
 	float det_u01(int k1, int k2, int k3) {
 		int p <- 1000003;
 		int s0 <- ((abs(k1) mod p) * 31 + (abs(k2) mod p) * 131 + (abs(k3) mod p) * 997 + (abs(sim_seed) mod p) * 521) mod p;
@@ -79,7 +79,23 @@ global {
 		}
 	}
 
-	// Gom trung truc tuyen tai Matchmaker (khop 100% simulate_online_matchmaker_dedup)
+	// Cùng một quy tắc cho tin gộp và xác minh tại hiện trường. Việc đang
+	// xử lý hoặc vận chuyển đã được xác minh tại chỗ, không thu hồi giữa chừng.
+	action update_mission_requirements(mission job, int tier, bool official_only, bool boat_only) {
+		job.triage_tier <- max(job.triage_tier, tier);
+		job.requires_official <- job.requires_official or official_only;
+		job.requires_boat <- job.requires_boat or boat_only;
+		if (job.status = "unreachable") { job.status <- "open"; }
+		if (job.status = "assigned" and job.assigned_team_type = "contributor"
+			and (job.requires_official or job.requires_boat or (job.requested_service = "deliver_supply" and job.triage_tier >= 3))) {
+			ask contributor where (each.current_mission = job) { do release_current_mission; }
+			job.assigned_team_id <- "";
+			job.assigned_team_type <- "";
+			job.status <- "open";
+		}
+	}
+
+	// Gom trùng trực tuyến tại Matchmaker.
 	action ingest_crowd_report_in_matchmaker(crowd_report rep) {
 		mission matched <- nil;
 		list<mission> open_ms <- (mission where (each.status in ["open", "assigned", "handling", "transporting", "unreachable"])) sort_by (-each.seq_id);
@@ -111,11 +127,8 @@ global {
 			matched.last_received_min <- rep.received_minute;
 			matched.last_observed_min <- max(matched.last_observed_min, rep.observed_minute);
 			matched.confidence <- max(matched.confidence, rep.confidence);
-			matched.triage_tier <- max(matched.triage_tier, rep.triage_tier);
 			matched.report_ids << rep.report_id;
-			if (matched.status = "unreachable") {
-				matched.status <- "open";
-			}
+			do update_mission_requirements(matched, rep.triage_tier, false, false);
 		} else {
 			string t_type <- (hh_by_id contains_key rep.target_id) ? "household" : "road";
 			string src_lbl <- (sim_mode = "with_cs_oracle") ? "crowd_oracle" : "crowd_ml";
@@ -177,25 +190,7 @@ global {
 				existing.meeting_node <- seen_node;
 				existing.target_loc <- t_loc;
 			}
-			int old_tier <- existing.triage_tier;
-			existing.triage_tier <- max(existing.triage_tier, tier);
-			if (need_official_only) { existing.requires_official <- true; }
-			if (boat_only) { existing.requires_boat <- true; }
-			if (existing.status = "unreachable") {
-				existing.status <- "open";
-			}
-			// Neu nang bac khien doi dang phu trach (VD: Contributor cho ca y te bac 3) khong du nang luc -> giao lai!
-			if ((existing.triage_tier > old_tier or need_official_only) and existing.status = "assigned" and existing.assigned_team_type = "contributor") {
-				if (existing.requires_official or (existing.requested_service = "deliver_supply" and existing.triage_tier >= 3)) {
-					contributor c_team <- first(contributor where (each.team_id = existing.assigned_team_id));
-					if (c_team != nil and c_team.current_mission = existing) {
-						ask c_team { do release_current_mission; }
-					}
-					existing.assigned_team_id <- "";
-					existing.assigned_team_type <- "";
-					existing.status <- "open";
-				}
-			}
+			do update_mission_requirements(existing, tier, need_official_only, boat_only);
 			if (incs_by_target contains_key t_id) {
 				loop inc over: incs_by_target[t_id] {
 					if (inc.service_type = svc and inc.active_now and !inc.detected) {
