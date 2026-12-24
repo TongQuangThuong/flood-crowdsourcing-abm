@@ -47,8 +47,12 @@ RESULTS_DIR: Path = PROJECT_ROOT / "results"
 ML_RESULTS_DIR: Path = RESULTS_DIR / "ml"
 EVENT_AUDIT_DIR: Path = RESULTS_DIR / "event_audit"
 SIM_LOGS_DIR: Path = RESULTS_DIR / "sim_logs"
+SIM_LOGS_PHASE4_DIR: Path = RESULTS_DIR / "sim_logs_phase4"
+PHASE4_RESULTS_DIR: Path = RESULTS_DIR / "phase4"
 FIGURES_DIR: Path = RESULTS_DIR / "figures"
 RUN_MANIFEST_PATH: Path = RESULTS_DIR / "run_manifest.csv"
+RUN_MANIFEST_PHASE4_PATH: Path = RESULTS_DIR / "run_manifest_phase4.csv"
+PHASE4_BATCH_LOG_PATH: Path = RESULTS_DIR / "phase4_batch.log"
 
 APP_DIR: Path = PROJECT_ROOT / "app"
 TESTS_DIR: Path = PROJECT_ROOT / "tests"
@@ -382,6 +386,97 @@ CROWD_DELAY_PROFILES_MIN: dict[str, tuple[int, int]] = {
     "slow": (15, 90),  # Sensitivity: congested telecom / delayed social media triage (min)
 }
 SENSITIVITY_SEEDS: list[int] = [42, 102, 202]  # 3 paired seeds for Phase 4 offset & delay sensitivity
+GAMA_VERSION: str = "2025.06.4"
+
+# Phase 4 full experiment matrix configuration (118 runs total: 30 baseline + 88 sensitivity)
+SENSITIVITY_FLOOD: str = "oct2025"
+SENSITIVITY_OFFSET_SEEDS: list[int] = list(SENSITIVITY_SEEDS)  # 3 paired seeds [42, 102, 202]
+SENSITIVITY_DELAY_SEEDS: list[int] = list(SENSITIVITY_SEEDS)  # 3 paired seeds [42, 102, 202]
+SENSITIVITY_CONTRIBUTORS_SEEDS: list[int] = list(SIM_SEEDS)  # 5 paired seeds [42, 102, 202, 302, 402]
+SENSITIVITY_P_ACCEPT_SEEDS: list[int] = list(SIM_SEEDS)  # 5 paired seeds [42, 102, 202, 302, 402]
+SENSITIVITY_CONTRIBUTORS_VALUES: list[int] = [0, 30, 60, 100, 140]
+SENSITIVITY_P_ACCEPT_VALUES: list[float] = [0.40, 0.60, 0.80, 1.00]
+SENSITIVITY_DELAY_PROFILES: tuple[str, ...] = ("fast", "base", "slow")
+
+SIM_LOG_FILENAMES: tuple[str, ...] = (
+    "timeseries.csv",
+    "missions.csv",
+    "zone_summary.csv",
+    "incident_log.csv",
+    "household_log.csv",
+)
+
+SIM_FIGURE_PATHS: dict[str, Path] = {
+    "sim_01": FIGURES_DIR / "sim_01_human_safety_oct2025.png",
+    "sim_02": FIGURES_DIR / "sim_02_human_safety_nov2023.png",
+    "sim_03": FIGURES_DIR / "sim_03_awareness_and_critical_stakes.png",
+    "sim_04": FIGURES_DIR / "sim_04_economic_damage_jrc.png",
+    "sim_05": FIGURES_DIR / "sim_05_movable_assets_saved_by_zone.png",
+    "sim_06": FIGURES_DIR / "sim_06_field_response_and_ml_errors.png",
+    "sim_07": FIGURES_DIR / "sim_07_sensitivity_contributors_and_p_accept.png",
+    "sim_08": FIGURES_DIR / "sim_08_sensitivity_datum_offset.png",
+}
+
+PHASE4_MANIFEST_COLUMNS: list[str] = [
+    # All 36 Phase 3 run_manifest.csv columns preserved in identical order
+    "run_id",
+    "phase",
+    "sim_mode",
+    "flood_scenario",
+    "sim_seed",
+    "water_level_offset_m",
+    "delay_profile",
+    "scenario_dir",
+    "nb_households",
+    "nb_officials",
+    "nb_official_boats",
+    "nb_contributors",
+    "p_accept_service",
+    "enable_crowd_channel",
+    "light_display_mode",
+    "price_base_year",
+    "struct_max_vnd_m2",
+    "content_max_vnd_m2",
+    "volunteer_prep_bonus_per_min",
+    "gama_version",
+    "model_path",
+    "inputs_dir",
+    "output_dir",
+    "wall_elapsed_s",
+    "danger_person_minutes",
+    "safe_pct",
+    "sheltered_pct",
+    "safe_at_home_pct",
+    "total_econ_damage_bvnd",
+    "struct_damage_bvnd",
+    "movable_damage_bvnd",
+    "movable_saved_bvnd",
+    "model_sha256_lf",
+    "content_prep_rate_per_min",
+    "enable_local_packing",
+    "local_pack_max_hh_size",
+    # Phase 4 batch metadata, input integrity, internal report counters, and summary metrics
+    "experiment_group",
+    "status",
+    "completed_at_utc",
+    "inputs_sha256",
+    "gama_heap_mem",
+    "workers_used",
+    "reports_emitted_obs",
+    "reports_suppressed_obs",
+    "reports_received",
+    "reports_after_window",
+    "reports_dedup_merged",
+    "reports_merged_into_non_crowd",
+    "counters_source",
+    "stranded_danger_people_end",
+    "services_created",
+    "services_completed",
+    "pending_unreached_missions",
+    "false_alarm_trips",
+    "misclassified_handled",
+    "avg_response_min",
+]
 CROWD_DEDUP_RADIUS_M: float = 60.0  # meters; online Matchmaker sliding dedup radius (same target_id)
 CROWD_DEDUP_WINDOW_MIN: int = 15  # minutes; online Matchmaker sliding dedup window
 FIELD_BROADCAST_RADIUS_M: float = 120.0  # meters; local close_road / inform_alert propagation
@@ -804,6 +899,25 @@ def scenario_name(
     return f"{flood}_s{int(seed)}_off{sign}{abs(cm):02d}_{delay_profile}"
 
 
+def phase4_run_id(
+    flood: str,
+    seed: int,
+    sim_mode: str,
+    offset_m: float = 0.0,
+    delay_profile: str = "base",
+    nb_contributors: int = NB_CONTRIBUTORS,
+    p_accept_service: float = P_ACCEPT_SERVICE,
+    enable_crowd_channel: bool = True,
+) -> str:
+    """Canonical Phase 4 run_id uniquely encoding scenario, mode, crowd flag, contributors, and p_accept."""
+    if sim_mode not in SIM_MODES:
+        raise ValueError(f"Unsupported sim_mode: {sim_mode}")
+    scen = scenario_name(flood, seed, offset_m, delay_profile)
+    nocrowd = "_nocrowd" if (sim_mode != "case1_official_only" and not enable_crowd_channel) else ""
+    p_pct = int(round(float(p_accept_service) * 100))
+    return f"{scen}_{sim_mode}{nocrowd}_c{int(nb_contributors):03d}_p{p_pct:03d}"
+
+
 def ensure_directories() -> None:
     """Create all standard project directories if they do not exist."""
     for directory in (
@@ -818,6 +932,8 @@ def ensure_directories() -> None:
         ML_RESULTS_DIR,
         EVENT_AUDIT_DIR,
         SIM_LOGS_DIR,
+        SIM_LOGS_PHASE4_DIR,
+        PHASE4_RESULTS_DIR,
         FIGURES_DIR,
         APP_DIR,
         TESTS_DIR,

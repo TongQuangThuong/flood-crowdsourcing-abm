@@ -7,3 +7,11 @@ data/gama_inputs/*/*.csv text eol=lf
 gama_project/includes/*/*.csv text eol=lf
 results/event_audit/*.csv text eol=lf
 results/ml/triage_metrics.csv text eol=lf
+
+# Preserve the exact shared text inputs used for the Phase 4 input hashes.
+gama_project/includes/dem.asc text eol=crlf
+gama_project/includes/gis_metadata.json text eol=crlf
+gama_project/includes/flood_curve_*.csv text eol=crlf
+gama_project/includes/official_bulletins_*.csv text eol=crlf
+data/gama_inputs/flood_curve_*.csv text eol=crlf
+data/gama_inputs/official_bulletins_*.csv text eol=crlf
