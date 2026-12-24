@@ -108,6 +108,48 @@ Mỗi bước dài 3 phút. Tại mốc thời gian hiện tại, đội hoàn t
 
 Các log hiện tại thuộc [lần kiểm tra lịch tin khẩn, báo hộ và phân bổ TNV](results/initial_reporting_trial.md). [Bảng đối chiếu](results/initial_reporting_comparison.csv) ghi cả hai trận lũ ở seed 42. Xem thêm các lần thử trước về [phân bổ SOS và tin nhiễu](results/report_trial.md) và [điều phối](results/dispatch_trial.md). Một seed chưa đủ để kết luận hiệu quả của kênh cộng đồng.
 
+## Thực nghiệm và phân tích Pha 4
+
+Mô hình so sánh TH1 (tin chính thức và phát hiện tại chỗ) với TH2 (bổ sung tin cộng đồng qua ML). Hai bên dùng cùng dân cư, diễn biến ngập, lực lượng và quy tắc điều phối trong từng cặp. Oracle là đối chứng phụ, dùng nhãn tham chiếu cho tin thực sự tới với cùng cơ hội báo và độ trễ.
+
+[Manifest](results/run_manifest_phase4.csv) ghi **118 lượt** chạy tuần tự bằng GAMA 2025.06.4 Headless, với mã mô hình `0f412f7d3b9e5f400d40941597a34b0d7dcca112798484c802d7e8573000c22d`.
+
+- **30 lượt cơ sở** gồm 10 cặp TH1–TH2 và 10 lượt Oracle trên hai trận lũ, mỗi trận dùng 5 seed (42, 102, 202, 302, 402). Cấu hình cơ sở có 40 đội chính thức, 60 TNV và xác suất TNV nhận việc 0,80.
+- **88 lượt độ nhạy** trên `oct2025` thay đổi từng yếu tố. Cao trình ±0,30 m (12 lượt) và độ trễ nhanh/chậm (6 lượt TH2) dùng 3 seed đầu. Quân số TNV (0, 30, 100, 140, tổng 40 lượt) và xác suất nhận việc (0,4, 0,6, 1,0, tổng 30 lượt) dùng đủ 5 seed. Mỗi trục dùng lại mốc cơ sở cùng tập seed. TH1 không nhận tin cộng đồng nên dùng lại lượt cơ sở khi thay đổi độ trễ.
+
+### Kết quả mô phỏng cơ sở
+
+Tổng người-phút cô lập nguy hiểm trong 15 giờ được trình bày theo trung bình ± độ lệch chuẩn mẫu. Mức giảm bằng TH1 trừ TH2. Tỷ lệ giảm là trung bình của các tỷ lệ tính riêng trên từng cặp với TH1 làm mẫu số. Seed 42 đã được dùng để kiểm chứng và điều chỉnh cơ chế ở Pha 3, nên bảng cũng báo kết quả khi loại seed này.
+
+| Kịch bản | TH1 | TH2 | Mức giảm qua 5 cặp | Mức giảm khi bỏ seed 42 | TH1 − Oracle (5 cặp) |
+|---|---:|---:|---:|---:|---:|
+| 27/10/2025 | 561.256 ± 34.162 | 533.857 ± 31.799 | 27.399 ± 13.747 (4,85%) | 23.711 (4,27%) | 35.852 (6,38%) |
+| 15/11/2023 | 624.095 ± 43.682 | 607.484 ± 38.556 | 16.612 ± 8.023 (2,62%) | 14.226 (2,22%) | 26.922 (4,36%) |
+
+- TH2 giảm người-phút nguy hiểm ở cả [10 cặp cơ sở](results/phase4/paired_baseline_diffs.csv). Số người còn nguy hiểm lúc 20h giảm ở 8/10 cặp. Số nhiệm vụ tồn chưa tới nơi trung bình tăng từ 45,8 lên 141,0 trong kịch bản 2025 và từ 25,6 lên 60,0 trong kịch bản 2023. Thời gian phản hồi trung bình của các nhiệm vụ đã đến nơi cũng tăng, lần lượt từ 90,7 lên 110,8 phút và từ 69,7 lên 128,3 phút. Một hộ có thể có nhiều nhiệm vụ và có cả nhiệm vụ hướng tới đoạn đường.
+- Thiệt hại kết cấu trùng nhau ở 301 mốc của từng bộ TH1, TH2 và Oracle. Chênh lệch thiệt hại trung bình TH1 trừ TH2 của mẫu 1.000 hộ là 0,221 tỷ đồng (0,060%) năm 2025 và 0,011 tỷ đồng (0,005%) năm 2023, tính theo giá quý IV/2025.
+- Khi không có TNV, TH2 có thêm trung bình 1.961 người-phút nguy hiểm (0,38%). Chưa thể quy riêng chênh lệch này cho tin nhiễu hay sai phân loại. Trong các mức quân số đã thử, 60 TNV có mức giảm tương đối trung bình lớn nhất (4,85%). Ở xác suất nhận việc 0,6, TH2 cải thiện ở 3/5 seed. Với các mức cao trình và độ trễ đã thử, mức giảm trung bình dao động từ 3,67% đến 6,57% trên 3 seed.
+
+### Kiểm tra và tái lập
+
+Có thể xem [9 bảng CSV và tóm tắt JSON](results/phase4/) cùng [8 hình 300 DPI](results/figures/) và chạy `python -m pytest -q` ngay sau khi cài môi trường. Kho Git không kèm 590 CSV thô trong `results/sim_logs_phase4/`. Hai lệnh kiểm tra log và phân tích bên dưới cần các tệp này. Khi cần tái lập trên máy mới, hãy chạy ma trận trong bản sao riêng vì chương trình cập nhật manifest và các tệp tổng hợp.
+
+[Chương trình chạy](src/run_gama_batch.py) kiểm tra phiên bản mô hình, đầu vào và 5 CSV mỗi lượt. Cặp tháng 10/2025 seed 42 khớp 10/10 CSV kiểm chứng Pha 3 sau khi chuẩn hóa xuống dòng. Năm bộ đếm tin được tái dựng từ `missions.csv`, luồng tin và `report_links.csv`, kể cả tin gộp vào nhiệm vụ do nguồn khác tạo. Manifest ghi `counters_source=csv_reconstructed`. [Chương trình phân tích](src/analyze_simulation.py) ghép cặp theo trận, seed và cấu hình.
+
+```powershell
+# Chỉ xem kế hoạch chạy và các lượt có thể dùng lại
+python -m src.run_gama_batch --group all --resume --dry-run
+
+# Tạo log còn thiếu bằng GAMA 2025.06.4. Bỏ qua bước này nếu đã có đủ log.
+python -m src.run_gama_batch --group all --resume --workers 1 --memory 4096m
+
+# Đối soát 118 lượt và cặp kiểm chứng Pha 3
+python -m src.run_gama_batch --group all --verify-only --verify-phase3
+
+# Tạo lại bảng và hình từ log đã kiểm tra
+python -m src.analyze_simulation
+```
+
 ## Kiểm tra dữ liệu
 
 Dự án đã được kiểm tra với Python 3.13 và GAMA 2025.06.4. Sau khi cài các thư viện trong [requirements.txt](requirements.txt), chạy lệnh sau tại thư mục gốc của dự án.

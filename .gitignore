@@ -19,6 +19,9 @@ build/
 temp_headless_*.xml
 .settings/
 
+# Phase 4 bulk raw simulation logs (kept locally; publish manifest, summary tables & figures)
+results/sim_logs_phase4/
+
 # Large fine-tuned model weights (kept locally; reproducible via src/train_transformer.py)
 models/xlm_roberta_best/
 models/checkpoints/
